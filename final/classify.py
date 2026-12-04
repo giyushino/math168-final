@@ -46,11 +46,17 @@ from visualize import BLUES, INK, INK_2, SERIES, plt, shorten
 
 
 def scaled(model):
+    """Fill missing values with the median and z-score each feature before the model.
+
+    kNN, logistic regression and the SVM depend on feature scale; trees do not.
+    """
     return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), model)
 
 
 def make_models(seed: int) -> dict:
+    """The feature-based classifiers, with scikit-learn defaults (no tuning)."""
     return {
+        # baseline: guesses a field at random with the training class frequencies
         "chance (stratified)": DummyClassifier(strategy="stratified", random_state=seed),
         "kNN (k=15)": scaled(KNeighborsClassifier(n_neighbors=15)),
         "logistic regression": scaled(LogisticRegression(max_iter=2000)),
@@ -64,9 +70,9 @@ def cv_eval(model, X, y, folds):
     f1s, accs = [], []
     pred = np.empty(len(y), dtype=object)
     for tr, te in folds:
-        m = clone(model).fit(X.iloc[tr], y[tr])
+        m = clone(model).fit(X.iloc[tr], y[tr])  # fresh copy trained on this fold's training seeds
         p = m.predict(X.iloc[te])
-        pred[te] = p
+        pred[te] = p  # every seed is predicted exactly once, by a model that never saw it
         f1s.append(f1_score(y[te], p, average="macro"))
         accs.append(accuracy_score(y[te], p))
     return np.mean(f1s), np.std(f1s), np.mean(accs), pred
@@ -79,6 +85,7 @@ def neighbor_vote(seeds: pd.DataFrame, labels: pd.Series, cites: pd.DataFrame, f
     Neighbors outside the class set count as nothing; with no usable neighbor we fall
     back to the training majority class.
     """
+    # undirected adjacency lists: a neighbor is any paper that cites or is cited by the seed
     nbrs: dict[str, list[str]] = {}
     for a, b in cites[["source", "target"]].itertuples(index=False, name=None):
         nbrs.setdefault(a, []).append(b)
@@ -89,10 +96,11 @@ def neighbor_vote(seeds: pd.DataFrame, labels: pd.Series, cites: pd.DataFrame, f
     f1s, accs = [], []
     no_info = 0
     for tr, te in folds:
-        hidden = set(ids[te])
+        hidden = set(ids[te])  # test seeds may not vote for each other
         fallback = Counter(y[tr]).most_common(1)[0][0]
         p = []
         for n in ids[te]:
+            # count the known fields of the visible neighbors
             votes = Counter(
                 labels.get(m) for m in nbrs.get(n, []) if m not in hidden and labels.get(m) in cls
             )
@@ -107,6 +115,7 @@ def neighbor_vote(seeds: pd.DataFrame, labels: pd.Series, cites: pd.DataFrame, f
 
 
 def fig_confusion(y, pred, classes, title, path):
+    """Heatmap of the confusion matrix; each row (true field) sums to 100%."""
     cm = confusion_matrix(y, pred, labels=classes, normalize="true")
     names = [shorten(c) for c in classes]
     fig, ax = plt.subplots(figsize=(6.6, 5))
@@ -129,6 +138,7 @@ def fig_confusion(y, pred, classes, title, path):
 
 
 def fig_importance(imp: pd.DataFrame, path):
+    """Horizontal bar chart of permutation importances, colored by feature group."""
     group_of = {f: g for g, cols in FEATURE_GROUPS.items() for f in cols}
     groups = list(FEATURE_GROUPS)
     colors = dict(zip(groups, SERIES))
@@ -160,11 +170,15 @@ def main() -> None:
     cites = pd.read_parquet(args.data / "citation_edges.parquet")
     labels = df.set_index("id")["field"]
 
+    # evaluate on seeds only: they are a random sample of their field, cited works are not
     seeds = df[df["is_seed"]].reset_index(drop=True)
+    # drop feature columns that are entirely missing (e.g. institutions in an old download)
     groups = {g: [c for c in cols if seeds[c].notna().any()] for g, cols in FEATURE_GROUPS.items()}
     features = [c for cols in groups.values() for c in cols]
     X, y = seeds[features], seeds["field"].to_numpy()
     classes = sorted(set(y))
+    # stratified folds keep 1/6 of each fold in every field; gnn.py and structure.py
+    # rebuild this exact split from the same seed
     folds = list(StratifiedKFold(args.folds, shuffle=True, random_state=args.seed).split(X, y))
     print(f"{len(seeds):,} seed papers, {len(classes)} fields, {len(features)} features, {args.folds}-fold CV\n")
 
@@ -173,6 +187,7 @@ def main() -> None:
     for name, model in make_models(args.seed).items():
         f1, sd, acc, preds[name] = cv_eval(model, X, y, folds)
         rows.append({"method": name, "uses_neighbor_labels": False, "macro_f1": f1, "f1_std": sd, "accuracy": acc})
+    # homophily baseline: the only method here that sees other papers' field labels
     f1, sd, acc, no_info = neighbor_vote(seeds, labels, cites, folds, classes)
     rows.append({"method": "neighbor-label vote", "uses_neighbor_labels": True, "macro_f1": f1, "f1_std": sd, "accuracy": acc})
     res = pd.DataFrame(rows).set_index("method")
@@ -184,7 +199,7 @@ def main() -> None:
     fig_confusion(y, preds["gradient boosting"], classes,
                   "Gradient boosting: true vs. predicted field", args.figures / "confusion_matrix.png")
 
-    # 2. feature-group ablation
+    # 2. feature-group ablation: retrain with one group alone, and with one group left out
     rows = [{"features": "all", "macro_f1": res.loc["gradient boosting", "macro_f1"],
              "f1_std": res.loc["gradient boosting", "f1_std"]}]
     for g, cols in groups.items():
@@ -200,7 +215,8 @@ def main() -> None:
     print("gradient boosting, feature-group ablation:")
     print(abl.to_string(float_format="{:.3f}".format), "\n")
 
-    # 3. permutation importance on held-out folds
+    # 3. permutation importance on held-out folds: shuffle one feature among the test seeds
+    # (breaking its link to the label) and measure how much macro-F1 drops
     imps = []
     for tr, te in folds:
         m = clone(gb).fit(X.iloc[tr], y[tr])

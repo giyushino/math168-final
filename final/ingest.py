@@ -36,6 +36,7 @@ from pyalex import Fields, Works
 # Social Sciences, Biochemistry/Genetics/Molecular Biology
 DEFAULT_FIELDS = [17, 31, 27, 26, 33, 13]
 
+# fields of an OpenAlex work record that we download
 SELECT = [
     "id",
     "display_name",
@@ -56,6 +57,8 @@ def short(oa_id: str | None) -> str | None:
 
 
 def flatten(work: dict, is_seed: bool) -> dict:
+    """Turn one nested OpenAlex work record into a flat row of works.parquet."""
+    # primary topic -> subfield -> field -> domain is OpenAlex's four-level hierarchy
     topic = work.get("primary_topic") or {}
     sub = topic.get("subfield") or {}
     field = topic.get("field") or {}
@@ -92,6 +95,7 @@ def flatten(work: dict, is_seed: bool) -> dict:
 
 
 def sample_field(field_id: int, n: int, years: str, seed: int) -> list[dict]:
+    """Random sample of n journal articles of one field with at least 5 references (the seeds)."""
     query = (
         Works()
         .filter(
@@ -110,11 +114,13 @@ def sample_field(field_id: int, n: int, years: str, seed: int) -> list[dict]:
 
 
 def fetch_batch(ids: list[str]) -> list[dict]:
+    """Download up to BATCH works by id in a single request."""
     page = Works().filter(openalex_id="|".join(ids)).select(SELECT).get(per_page=BATCH)
     return [flatten(w, is_seed=False) for w in page]
 
 
 def hydrate(ids: list[str], workers: int) -> list[dict]:
+    """Download the cited works in parallel batches."""
     batches = [ids[i : i + BATCH] for i in range(0, len(ids), BATCH)]
     out: list[dict] = []
     t0 = time.time()
@@ -127,6 +133,7 @@ def hydrate(ids: list[str], workers: int) -> list[dict]:
 
 
 def citation_edges(works: pd.DataFrame) -> pd.DataFrame:
+    """Edges source -> target (source cites target) with both endpoints in the node set."""
     nodes = set(works["id"])
     rows = [
         (src, dst)
@@ -138,6 +145,10 @@ def citation_edges(works: pd.DataFrame) -> pd.DataFrame:
 
 
 def coauthor_edges(works: pd.DataFrame, max_authors: int) -> pd.DataFrame:
+    """Co-authorship edges: one per pair of authors, weighted by their number of joint papers.
+
+    This is the one-mode projection of the bipartite paper-author network onto authors.
+    """
     # Hyper-authored papers (e.g. 3000-author physics collaborations) would add
     # millions of pairs and swamp the structure; Newman (2001) faces the same issue.
     counts: Counter[tuple[str, str]] = Counter()
@@ -177,6 +188,7 @@ def main() -> None:
 
     args.out.mkdir(parents=True, exist_ok=True)
 
+    # step 1: seeds
     seeds: list[dict] = []
     for fid in args.fields:
         rows = sample_field(fid, args.per_field, args.years, args.seed)
@@ -186,6 +198,7 @@ def main() -> None:
 
     works = pd.DataFrame(seeds).drop_duplicates("id")
 
+    # step 2: add the works the seeds cite (one hop)
     if not args.no_hydrate:
         known = set(works["id"])
         # most-cited-by-seeds first, so a --max-refs cap keeps the best-connected nodes.
@@ -202,6 +215,7 @@ def main() -> None:
         if not refs.empty:
             works = pd.concat([works, refs], ignore_index=True).drop_duplicates("id")
 
+    # step 3: edge lists and output tables
     cites = citation_edges(works)
     coauth = coauthor_edges(works, args.max_authors)
 

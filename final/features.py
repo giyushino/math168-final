@@ -49,6 +49,11 @@ FEATURES = [c for cols in FEATURE_GROUPS.values() for c in cols]
 
 
 def build_graph(works: pd.DataFrame, cites: pd.DataFrame) -> nx.DiGraph:
+    """Directed citation graph: an edge u -> v means paper u cites paper v.
+
+    In the Math 168 convention (Lec 6, Comment 1.9) this is the entry A_vu = 1, i.e.
+    A_ij = 1 when j cites i, so in-degree = row sum = citations received.
+    """
     G = nx.DiGraph()
     G.add_nodes_from(works["id"])
     G.add_edges_from(cites[["source", "target"]].itertuples(index=False, name=None))
@@ -57,21 +62,27 @@ def build_graph(works: pd.DataFrame, cites: pd.DataFrame) -> nx.DiGraph:
 
 
 def graph_features(G: nx.DiGraph, betweenness_k: int, seed: int) -> pd.DataFrame:
-    U = G.to_undirected()
+    """Per-node network measures; each one is defined in the lecture cited next to it."""
+    U = G.to_undirected()  # clustering, k-core and betweenness ignore edge direction
     t = time.time()
 
-    def step(name):
+    def step(name):  # print how long each measure took
         nonlocal t
         print(f"  {name:<22} {time.time() - t:5.1f}s")
         t = time.time()
 
     f = pd.DataFrame(index=pd.Index(list(G.nodes), name="id"))
+    # degree centrality (Lec 6 Sec. 1.1): in-degree = times cited, out-degree = references
     f["in_degree"] = pd.Series(dict(G.in_degree()))
     f["out_degree"] = pd.Series(dict(G.out_degree()))
     f["avg_neighbor_degree"] = pd.Series(nx.average_neighbor_degree(U))
     step("degrees")
+    # PageRank (Lec 7 Sec. 1.1): centrality flows from citing to cited papers, divided by
+    # the citing paper's out-degree; alpha = 0.85 is the usual damping factor
     f["pagerank"] = pd.Series(nx.pagerank(G, alpha=0.85))
     step("pagerank")
+    # hubs and authorities (Lec 7 Sec. 1.2): leading singular vectors of the adjacency
+    # matrix. A hub cites many good authorities; an authority is cited by many good hubs.
     try:
         hubs, auths = nx.hits(G, max_iter=1000, normalized=True)
     except nx.PowerIterationFailedConvergence:
@@ -79,14 +90,18 @@ def graph_features(G: nx.DiGraph, betweenness_k: int, seed: int) -> pd.DataFrame
     f["hub"] = pd.Series(hubs)
     f["authority"] = pd.Series(auths)
     step("hits")
+    # local clustering coefficient: fraction of pairs of a node's neighbors that are linked
     f["clustering"] = pd.Series(nx.clustering(U))
     step("clustering")
+    # core number (Lec 8 Def. 2.5): the largest k such that the node is in a k-core
     f["core_number"] = pd.Series(nx.core_number(U))
     step("k-core")
+    # betweenness (Lec 8 Def. 1.1), estimated from shortest paths out of k random sources
+    # instead of all n: exact betweenness is too slow for 65k nodes
     k = min(betweenness_k, U.number_of_nodes())
     f["betweenness"] = pd.Series(nx.betweenness_centrality(U, k=k, normalized=True, seed=seed))
     step(f"betweenness (k={k})")
-    return f.fillna(0.0)
+    return f.fillna(0.0)  # e.g. HITS scores if the power iteration did not converge
 
 
 def main() -> None:
@@ -98,6 +113,7 @@ def main() -> None:
 
     works = pd.read_parquet(args.data / "works.parquet")
     cites = pd.read_parquet(args.data / "citation_edges.parquet")
+    # year the data was downloaded, used to turn citation counts into citations per year
     meta_path = args.data / "meta.json"
     fetched_year = (
         int(json.loads(meta_path.read_text())["fetched_at"][:4]) if meta_path.exists() else time.localtime().tm_year
@@ -107,6 +123,7 @@ def main() -> None:
     print(f"citation graph: {G.number_of_nodes():,} nodes, {G.number_of_edges():,} edges")
     g = graph_features(G, args.betweenness_k, args.seed)
 
+    # labels and bookkeeping columns (never used as model inputs)
     w = works.set_index("id")
     df = pd.DataFrame(index=w.index)
     df["field"] = w["field"]
@@ -114,18 +131,21 @@ def main() -> None:
     df["is_seed"] = w["is_seed"]
     df["year"] = w["year"]
 
+    # "global" group: counts from the full OpenAlex record. log(1 + x) tames heavy tails.
     n_refs = w["referenced_works"].map(len)
     age = (fetched_year - w["year"]).clip(lower=0) + 1  # years the paper has had to collect citations
     df["log_cited_by"] = np.log1p(w["cited_by_count"].fillna(0))
     df["log_citations_per_year"] = np.log1p(w["cited_by_count"].fillna(0) / age)
     df["log_n_references"] = np.log1p(n_refs)
 
+    # "sample_degree", "local" and "position" groups: measures on the sampled graph
     df = df.join(g)
     df["log_in_degree"] = np.log1p(df.pop("in_degree"))
     df["frac_refs_in_sample"] = (df["out_degree"] / n_refs.replace(0, np.nan)).fillna(0.0)
     df["log_out_degree"] = np.log1p(df.pop("out_degree"))
     df["log_avg_neighbor_degree"] = np.log1p(df.pop("avg_neighbor_degree"))
 
+    # "team" group: degree of the paper in the bipartite paper-author / paper-institution networks
     df["log_n_authors"] = np.log1p(w["author_ids"].map(len))
     inst = w["institution_ids"] if "institution_ids" in w else pd.Series(np.nan, index=w.index)
     df["log_n_institutions"] = np.log1p(inst.map(lambda x: len(x) if x is not None else np.nan))

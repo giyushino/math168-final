@@ -44,6 +44,12 @@ VARIANTS = ["mlp", "sage-degree", "sage-features", "sage-labels"]
 
 
 class Net(nn.Module):
+    """Two-layer network: GraphSAGE layers if `graph`, otherwise plain linear layers (MLP).
+
+    A SAGEConv layer combines a node's own vector with the mean of its neighbors' vectors,
+    so two layers let a prediction depend on papers up to two citation hops away.
+    """
+
     def __init__(self, d_in: int, d_hid: int, n_cls: int, graph: bool, dropout: float):
         super().__init__()
         self.graph = graph
@@ -54,7 +60,7 @@ class Net(nn.Module):
             self.l1, self.l2 = nn.Linear(d_in, d_hid), nn.Linear(d_hid, n_cls)
 
     def forward(self, x, ei):
-        args = (ei,) if self.graph else ()
+        args = (ei,) if self.graph else ()  # only graph layers take the edge list `ei`
         x = F.dropout(x, self.dropout, self.training)
         x = F.relu(self.l1(x, *args))
         x = F.dropout(x, self.dropout, self.training)
@@ -62,12 +68,14 @@ class Net(nn.Module):
 
 
 def standardize(x: np.ndarray, fit_rows: np.ndarray) -> np.ndarray:
+    """Median-impute and z-score features using statistics of the training rows only."""
     x = np.nan_to_num(x, nan=np.nanmedian(x[fit_rows], axis=0) if len(fit_rows) else 0.0)
     mu, sd = x[fit_rows].mean(0), x[fit_rows].std(0) + 1e-8
     return (x - mu) / sd
 
 
 def run_fold(variant, x_base, y_all, label_onehot, ei, train_idx, val_idx, test_idx, n_cls, args, dev):
+    """Train one variant on one fold and return predicted classes for the test seeds."""
     torch.manual_seed(args.seed)
     use_labels = variant == "sage-labels"
     d_in = x_base.shape[1] + (label_onehot.shape[1] if use_labels else 0)
@@ -80,6 +88,7 @@ def run_fold(variant, x_base, y_all, label_onehot, ei, train_idx, val_idx, test_
     lab_in[test_idx] = 0
 
     def inputs(hide=None):
+        """Node input matrix; for sage-labels, features plus label one-hots (minus `hide`)."""
         if not use_labels:
             return x_base
         lab = lab_in
@@ -88,6 +97,7 @@ def run_fold(variant, x_base, y_all, label_onehot, ei, train_idx, val_idx, test_
             lab[hide] = 0
         return torch.cat([x_base, lab], 1)
 
+    # full-batch training with early stopping on validation macro-F1
     best, best_state, patience = -1.0, None, 0
     for epoch in range(args.epochs):
         model.train()
@@ -101,7 +111,7 @@ def run_fold(variant, x_base, y_all, label_onehot, ei, train_idx, val_idx, test_
         F.cross_entropy(out[tgt], y_all[tgt]).backward()
         opt.step()
 
-        if epoch % 5 == 0:
+        if epoch % 5 == 0:  # check validation score; keep the best weights seen so far
             model.eval()
             with torch.no_grad():
                 pv = model(inputs(), ei)[val_idx].argmax(1).cpu()
@@ -145,12 +155,15 @@ def main() -> None:
     y_seed = seeds["field"].to_numpy()
     folds = list(StratifiedKFold(args.folds, shuffle=True, random_state=args.seed).split(seeds, y_seed))
 
+    # node index for every paper; class index per node (-1 = field outside the six classes)
     idx = pd.Series(np.arange(len(df)), index=df["id"])
     cls_idx = {c: i for i, c in enumerate(classes)}
     y_np = df["field"].map(cls_idx).fillna(-1).astype(int).to_numpy()
     seed_nodes = idx[seeds["id"]].to_numpy()
     other_labeled = np.where((y_np >= 0) & ~df["is_seed"].to_numpy())[0]
 
+    # edge list as node indices, made undirected so information flows both along and
+    # against citations
     src = idx.reindex(cites["source"]).to_numpy()
     dst = idx.reindex(cites["target"]).to_numpy()
     ei = to_undirected(torch.tensor(np.stack([src, dst]), dtype=torch.long)).to(dev)
@@ -161,6 +174,7 @@ def main() -> None:
     onehot[(y_np < 0) & df["field"].notna().to_numpy(), -1] = 1
     label_onehot = torch.tensor(onehot, device=dev)
 
+    # input features of each variant, before standardization
     feats = [c for c in FEATURES if df[c].notna().any()]
     raw = {
         "mlp": df[feats].to_numpy(np.float64),
@@ -179,6 +193,7 @@ def main() -> None:
         t0 = time.time()
         f1s, accs = [], []
         for tr, te in folds:
+            # split this fold's training seeds 90/10 into train / early-stopping validation
             tr = rng.permutation(tr)
             n_val = len(tr) // 10
             val_nodes, tr_seed_nodes = seed_nodes[tr[:n_val]], seed_nodes[tr[n_val:]]

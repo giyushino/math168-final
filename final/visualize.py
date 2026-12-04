@@ -67,6 +67,7 @@ plt.rcParams.update(
 
 
 def shorten(name: str) -> str:
+    """Short display name for long OpenAlex field names."""
     return {
         "Biochemistry, Genetics and Molecular Biology": "Biochem/Genetics",
         "Business, Management and Accounting": "Business",
@@ -79,6 +80,7 @@ def shorten(name: str) -> str:
 
 # ---- loading -------------------------------------------------------------
 def load(data: Path):
+    """Read the ingest.py tables; returns works, both edge lists, the seed fields and their colors."""
     works = pd.read_parquet(data / "works.parquet")
     cites = pd.read_parquet(data / "citation_edges.parquet")
     coauth = pd.read_parquet(data / "coauthor_edges.parquet")
@@ -95,6 +97,7 @@ def load(data: Path):
 
 
 def build_graphs(works, cites, coauth):
+    """Directed citation graph G (u -> v: u cites v) and weighted co-authorship graph A."""
     G = nx.DiGraph()
     G.add_nodes_from(works["id"])
     G.add_edges_from(cites[["source", "target"]].itertuples(index=False, name=None))
@@ -105,6 +108,7 @@ def build_graphs(works, cites, coauth):
 
 # ---- figures -------------------------------------------------------------
 def fig_field_counts(works, fields, colors, out):
+    """Stacked bars: number of seed papers and of cited works in each field."""
     order = fields + ["Other"]
     seed = works[works["is_seed"]]["label"].value_counts().reindex(order, fill_value=0)
     cited = works[~works["is_seed"]]["label"].value_counts().reindex(order, fill_value=0)
@@ -126,7 +130,12 @@ def fig_field_counts(works, fields, colors, out):
 
 
 def fig_citation_mixing(works, cites, fields, out):
+    """Mixing matrix: share of each field's citations (rows) going to each field (columns).
+
+    A strong diagonal is homophily / assortative mixing by field (Lec 11 Def. 1.3).
+    """
     lab = works.set_index("id")["label"]
+    # field of the citing and of the cited paper for every edge, then count pairs
     e = pd.DataFrame({"src": cites["source"].map(lab), "dst": cites["target"].map(lab)})
     order = fields + ["Other"]
     m = pd.crosstab(e["src"], e["dst"]).reindex(index=fields, columns=order, fill_value=0)
@@ -153,6 +162,11 @@ def fig_citation_mixing(works, cites, fields, out):
 
 
 def fig_degree_ccdf(G, works, fields, colors, out):
+    """In- and out-degree distributions per field as P(k) = fraction of nodes with degree >= k.
+
+    This is the cumulative distribution of Lec 12 Def. 2.3; a power-law tail is a straight
+    line on these log-log axes.
+    """
     lab = works.set_index("id")["label"]
     fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
     for ax, (name, deg) in zip(axes, [("in-degree (times cited in sample)", G.in_degree),
@@ -160,10 +174,10 @@ def fig_degree_ccdf(G, works, fields, colors, out):
         d = pd.Series(dict(deg))
         for f in fields:
             x = np.sort(d[lab.reindex(d.index) == f].values)
-            x = x[x > 0]
+            x = x[x > 0]  # zeros cannot be drawn on a log axis
             if len(x) == 0:
                 continue
-            ccdf = 1 - np.arange(len(x)) / len(x)
+            ccdf = 1 - np.arange(len(x)) / len(x)  # share of papers with degree >= x[i]
             ax.loglog(x, ccdf, color=colors[f], label=f, linewidth=1.6)
         ax.set_xlabel(name)
         ax.grid(which="minor", visible=False)
@@ -202,6 +216,7 @@ def fig_global_degree_ccdf(works, fields, colors, out):
 
 
 def node_table(G, works):
+    """Per-paper degrees, clustering coefficient and author count, for the box plots."""
     U = G.to_undirected()
     df = works.set_index("id")[["label", "is_seed", "author_ids"]].copy()
     df["in_degree"] = pd.Series(dict(G.in_degree()))
@@ -212,6 +227,7 @@ def node_table(G, works):
 
 
 def fig_node_metrics(nodes, fields, colors, out):
+    """Box plots of four per-paper features, one box per field."""
     # all papers (seeds + the works they cite): seeds are recent, so they are
     # rarely cited by other sampled papers and their in-degree is ~always 0
     seeds = nodes
@@ -225,7 +241,7 @@ def fig_node_metrics(nodes, fields, colors, out):
     pos = np.arange(len(fields))[::-1]
     for ax, (col, title, log) in zip(axes, panels):
         data = [seeds.loc[seeds["label"] == f, col].dropna().values for f in fields]
-        if log:
+        if log:  # plot log10(1 + x) but label the ticks with the original values
             data = [np.log10(d + 1) for d in data]
         bp = ax.boxplot(data, positions=pos, orientation="horizontal", widths=0.55, patch_artist=True,
                         showfliers=False, medianprops={"color": INK, "linewidth": 1.5},
@@ -248,7 +264,9 @@ def fig_node_metrics(nodes, fields, colors, out):
 
 
 def fig_network_layout(G, works, fields, colors, out, max_nodes, seed):
+    """Force-directed drawing of the largest component among the highest-degree papers."""
     U = G.to_undirected()
+    # the full graph is too large to draw: keep the max_nodes best-connected papers
     deg = dict(U.degree())
     top = sorted(deg, key=deg.get, reverse=True)[:max_nodes]
     H = U.subgraph(top)
@@ -273,6 +291,7 @@ def fig_network_layout(G, works, fields, colors, out, max_nodes, seed):
 
 # ---- graph-level summary -------------------------------------------------
 def field_summary(G, A, works, nodes, coauth, fields):
+    """One row of graph-level statistics per field (Table 1 of the report)."""
     lab = works.set_index("id")["label"]
     edges = list(G.edges())
     src = lab.reindex([u for u, _ in edges]).values
@@ -286,9 +305,11 @@ def field_summary(G, A, works, nodes, coauth, fields):
 
     rows = []
     for f in fields:
+        # undirected citation subgraph induced by this field's papers
         members = [n for n in G if lab.get(n) == f]
         sub = G.subgraph(members).to_undirected()
         out_edges = (src == f).sum()
+        # co-authorship subgraph induced by this field's authors
         authors = [a for a in author_field.index[author_field == f] if a in A]
         asub = A.subgraph(authors)
         seeds = nodes[(nodes["label"] == f) & nodes["is_seed"]]
