@@ -45,6 +45,7 @@ def main() -> None:
         pd.read_csv(args.data / "results_gnn_seeds.csv", index_col="method").drop(columns="train_on"),
     ])
     res = res.sort_values("macro_f1")
+
     # bar color: gray = chance, blue = features only, orange = also uses neighbors' labels
     kind = np.where(res.index == "chance (stratified)", "chance",
                     np.where(res["uses_neighbor_labels"], "labels", "features"))
@@ -54,8 +55,11 @@ def main() -> None:
     y = np.arange(len(res))
     ax.barh(y, res["macro_f1"], xerr=res["f1_std"], height=0.62, color=[color[k] for k in kind],
             error_kw={"ecolor": INK_2, "lw": 1})
-    for yi, v in zip(y, res["macro_f1"]):  # print the score at the end of each bar
+
+    # print the score at the end of each bar
+    for yi, v in zip(y, res["macro_f1"]):
         ax.text(v + 0.015, yi, f"{v:.2f}", va="center", fontsize=8, color=INK_2)
+
     ax.set_yticks(y, [NAMES.get(m, m) for m in res.index])
     ax.set_xlim(0, 1)
     ax.grid(axis="y", visible=False)

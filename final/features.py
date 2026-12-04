@@ -58,50 +58,63 @@ def build_graph(works: pd.DataFrame, cites: pd.DataFrame) -> nx.DiGraph:
     G.add_nodes_from(works["id"])
     G.add_edges_from(cites[["source", "target"]].itertuples(index=False, name=None))
     G.remove_edges_from(nx.selfloop_edges(G))
+
     return G
 
 
 def graph_features(G: nx.DiGraph, betweenness_k: int, seed: int) -> pd.DataFrame:
     """Per-node network measures; each one is defined in the lecture cited next to it."""
-    U = G.to_undirected()  # clustering, k-core and betweenness ignore edge direction
+    # clustering, k-core and betweenness ignore edge direction
+    U = G.to_undirected()
     t = time.time()
 
-    def step(name):  # print how long each measure took
+    # print how long each measure took
+    def step(name):
         nonlocal t
         print(f"  {name:<22} {time.time() - t:5.1f}s")
         t = time.time()
 
     f = pd.DataFrame(index=pd.Index(list(G.nodes), name="id"))
+
     # degree centrality (Lec 6 Sec. 1.1): in-degree = times cited, out-degree = references
     f["in_degree"] = pd.Series(dict(G.in_degree()))
     f["out_degree"] = pd.Series(dict(G.out_degree()))
     f["avg_neighbor_degree"] = pd.Series(nx.average_neighbor_degree(U))
     step("degrees")
+
     # PageRank (Lec 7 Sec. 1.1): centrality flows from citing to cited papers, divided by
     # the citing paper's out-degree; alpha = 0.85 is the usual damping factor
     f["pagerank"] = pd.Series(nx.pagerank(G, alpha=0.85))
     step("pagerank")
+
     # hubs and authorities (Lec 7 Sec. 1.2): leading singular vectors of the adjacency
     # matrix. A hub cites many good authorities; an authority is cited by many good hubs.
     try:
         hubs, auths = nx.hits(G, max_iter=1000, normalized=True)
     except nx.PowerIterationFailedConvergence:
         hubs, auths = {}, {}
+
     f["hub"] = pd.Series(hubs)
     f["authority"] = pd.Series(auths)
     step("hits")
-    # local clustering coefficient: fraction of pairs of a node's neighbors that are linked
+
+    # local clustering coefficient (Lec 9 Sec. 1): fraction of pairs of a node's neighbors
+    # that are linked
     f["clustering"] = pd.Series(nx.clustering(U))
     step("clustering")
+
     # core number (Lec 8 Def. 2.5): the largest k such that the node is in a k-core
     f["core_number"] = pd.Series(nx.core_number(U))
     step("k-core")
+
     # betweenness (Lec 8 Def. 1.1), estimated from shortest paths out of k random sources
     # instead of all n: exact betweenness is too slow for 65k nodes
     k = min(betweenness_k, U.number_of_nodes())
     f["betweenness"] = pd.Series(nx.betweenness_centrality(U, k=k, normalized=True, seed=seed))
     step(f"betweenness (k={k})")
-    return f.fillna(0.0)  # e.g. HITS scores if the power iteration did not converge
+
+    # e.g. HITS scores if the power iteration did not converge
+    return f.fillna(0.0)
 
 
 def main() -> None:
@@ -113,6 +126,7 @@ def main() -> None:
 
     works = pd.read_parquet(args.data / "works.parquet")
     cites = pd.read_parquet(args.data / "citation_edges.parquet")
+
     # year the data was downloaded, used to turn citation counts into citations per year
     meta_path = args.data / "meta.json"
     fetched_year = (
@@ -133,7 +147,9 @@ def main() -> None:
 
     # "global" group: counts from the full OpenAlex record. log(1 + x) tames heavy tails.
     n_refs = w["referenced_works"].map(len)
-    age = (fetched_year - w["year"]).clip(lower=0) + 1  # years the paper has had to collect citations
+
+    # years the paper has had to collect citations
+    age = (fetched_year - w["year"]).clip(lower=0) + 1
     df["log_cited_by"] = np.log1p(w["cited_by_count"].fillna(0))
     df["log_citations_per_year"] = np.log1p(w["cited_by_count"].fillna(0) / age)
     df["log_n_references"] = np.log1p(n_refs)
@@ -149,6 +165,7 @@ def main() -> None:
     df["log_n_authors"] = np.log1p(w["author_ids"].map(len))
     inst = w["institution_ids"] if "institution_ids" in w else pd.Series(np.nan, index=w.index)
     df["log_n_institutions"] = np.log1p(inst.map(lambda x: len(x) if x is not None else np.nan))
+
     if df["log_n_institutions"].isna().all():
         print("note: no institution_ids in works.parquet (re-run ingest.py); column left as NaN")
 
@@ -158,6 +175,7 @@ def main() -> None:
 
     seeds = df[df["is_seed"]]
     print(f"\nwrote {out}: {len(df):,} papers ({len(seeds):,} seeds), {len(FEATURES)} features")
+
     with pd.option_context("display.width", 250, "display.max_columns", None, "display.float_format", "{:.2f}".format):
         print("\nseed-paper feature medians by field:")
         print(seeds.groupby("field")[FEATURES].median().T)

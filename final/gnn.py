@@ -54,16 +54,19 @@ class Net(nn.Module):
         super().__init__()
         self.graph = graph
         self.dropout = dropout
+
         if graph:
             self.l1, self.l2 = SAGEConv(d_in, d_hid), SAGEConv(d_hid, n_cls)
         else:
             self.l1, self.l2 = nn.Linear(d_in, d_hid), nn.Linear(d_hid, n_cls)
 
     def forward(self, x, ei):
-        args = (ei,) if self.graph else ()  # only graph layers take the edge list `ei`
+        # only graph layers take the edge list `ei`
+        args = (ei,) if self.graph else ()
         x = F.dropout(x, self.dropout, self.training)
         x = F.relu(self.l1(x, *args))
         x = F.dropout(x, self.dropout, self.training)
+
         return self.l2(x, *args)
 
 
@@ -71,6 +74,7 @@ def standardize(x: np.ndarray, fit_rows: np.ndarray) -> np.ndarray:
     """Median-impute and z-score features using statistics of the training rows only."""
     x = np.nan_to_num(x, nan=np.nanmedian(x[fit_rows], axis=0) if len(fit_rows) else 0.0)
     mu, sd = x[fit_rows].mean(0), x[fit_rows].std(0) + 1e-8
+
     return (x - mu) / sd
 
 
@@ -91,41 +95,54 @@ def run_fold(variant, x_base, y_all, label_onehot, ei, train_idx, val_idx, test_
         """Node input matrix; for sage-labels, features plus label one-hots (minus `hide`)."""
         if not use_labels:
             return x_base
+
         lab = lab_in
+
         if hide is not None:
             lab = lab.clone()
             lab[hide] = 0
+
         return torch.cat([x_base, lab], 1)
 
     # full-batch training with early stopping on validation macro-F1
     best, best_state, patience = -1.0, None, 0
+
     for epoch in range(args.epochs):
         model.train()
         opt.zero_grad()
-        if use_labels:  # loss only on nodes whose own label input is hidden this epoch
+
+        # loss only on nodes whose own label input is hidden this epoch
+        if use_labels:
             tgt = train_idx[torch.rand(len(train_idx), device=dev) < 0.5]
             out = model(inputs(hide=tgt), ei)
         else:
             tgt = train_idx
             out = model(inputs(), ei)
+
         F.cross_entropy(out[tgt], y_all[tgt]).backward()
         opt.step()
 
-        if epoch % 5 == 0:  # check validation score; keep the best weights seen so far
+        # check validation score; keep the best weights seen so far
+        if epoch % 5 == 0:
             model.eval()
+
             with torch.no_grad():
                 pv = model(inputs(), ei)[val_idx].argmax(1).cpu()
+
             v = f1_score(y_all[val_idx].cpu(), pv, average="macro")
+
             if v > best:
                 best, patience = v, 0
                 best_state = {k: t.detach().clone() for k, t in model.state_dict().items()}
             else:
                 patience += 1
+
                 if patience >= args.patience:
                     break
 
     model.load_state_dict(best_state)
     model.eval()
+
     with torch.no_grad():
         return model(inputs(), ei)[test_idx].argmax(1).cpu().numpy()
 
@@ -189,9 +206,11 @@ def main() -> None:
 
     rng = np.random.default_rng(args.seed)
     rows = []
+
     for variant in args.variants:
         t0 = time.time()
         f1s, accs = [], []
+
         for tr, te in folds:
             # split this fold's training seeds 90/10 into train / early-stopping validation
             tr = rng.permutation(tr)
@@ -207,6 +226,7 @@ def main() -> None:
             true = y_np[test_nodes]
             f1s.append(f1_score(true, pred, average="macro"))
             accs.append(accuracy_score(true, pred))
+
         rows.append({"method": variant, "uses_neighbor_labels": variant == "sage-labels",
                      "macro_f1": np.mean(f1s), "f1_std": np.std(f1s), "accuracy": np.mean(accs)})
         print(f"{variant:<14} macro-F1 {np.mean(f1s):.3f} ± {np.std(f1s):.3f}   acc {np.mean(accs):.3f}"

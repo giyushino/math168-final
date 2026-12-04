@@ -86,13 +86,17 @@ def load(data: Path):
     coauth = pd.read_parquet(data / "coauthor_edges.parquet")
 
     works["field"] = works["field"].fillna("Unknown").map(shorten)
+
     # The fields that seeds were sampled from are the classification labels;
     # everything else that got pulled in through references is "Other".
     seed_fields = works.loc[works["is_seed"], "field"].value_counts().index.tolist()
+
     if len(seed_fields) > len(SERIES):
         raise SystemExit(f"{len(seed_fields)} fields > {len(SERIES)} colors; plot a subset")
+
     works["label"] = works["field"].where(works["field"].isin(seed_fields), "Other")
     colors = dict(zip(seed_fields, SERIES)) | {"Other": OTHER}
+
     return works, cites, coauth, seed_fields, colors
 
 
@@ -103,6 +107,7 @@ def build_graphs(works, cites, coauth):
     G.add_edges_from(cites[["source", "target"]].itertuples(index=False, name=None))
     A = nx.Graph()
     A.add_weighted_edges_from(coauth.itertuples(index=False, name=None))
+
     return G, A
 
 
@@ -118,8 +123,10 @@ def fig_field_counts(works, fields, colors, out):
     c = [colors[f] for f in order]
     ax.barh(y, seed, color=c, height=0.62, edgecolor=SURFACE, linewidth=2)
     ax.barh(y, cited, left=seed, color=c, alpha=0.4, height=0.62, edgecolor=SURFACE, linewidth=2)
+
     for yi, s, k in zip(y, seed, cited):
         ax.text(s + k, yi, f"  {s + k:,}", va="center", color=INK_2, fontsize=8)
+
     ax.set_yticks(y, order)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("papers")
@@ -135,6 +142,7 @@ def fig_citation_mixing(works, cites, fields, out):
     A strong diagonal is homophily / assortative mixing by field (Lec 11 Def. 1.3).
     """
     lab = works.set_index("id")["label"]
+
     # field of the citing and of the cited paper for every edge, then count pairs
     e = pd.DataFrame({"src": cites["source"].map(lab), "dst": cites["target"].map(lab)})
     order = fields + ["Other"]
@@ -143,11 +151,13 @@ def fig_citation_mixing(works, cites, fields, out):
 
     fig, ax = plt.subplots(figsize=(7.2, 4.4))
     im = ax.imshow(share.values, cmap=BLUES, vmin=0, vmax=1, aspect="auto")
+
     for i in range(share.shape[0]):
         for j in range(share.shape[1]):
             v = share.values[i, j]
             ax.text(j, i, f"{v:.0%}", ha="center", va="center", fontsize=8,
                     color="white" if v > 0.5 else INK)
+
     ax.set_xticks(range(len(order)), order, rotation=30, ha="right")
     ax.set_yticks(range(len(fields)), fields)
     ax.grid(False)
@@ -169,18 +179,27 @@ def fig_degree_ccdf(G, works, fields, colors, out):
     """
     lab = works.set_index("id")["label"]
     fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+
     for ax, (name, deg) in zip(axes, [("in-degree (times cited in sample)", G.in_degree),
                                       ("out-degree (references in sample)", G.out_degree)]):
         d = pd.Series(dict(deg))
+
         for f in fields:
             x = np.sort(d[lab.reindex(d.index) == f].values)
-            x = x[x > 0]  # zeros cannot be drawn on a log axis
+
+            # zeros cannot be drawn on a log axis
+            x = x[x > 0]
+
             if len(x) == 0:
                 continue
-            ccdf = 1 - np.arange(len(x)) / len(x)  # share of papers with degree >= x[i]
+
+            # share of papers with degree >= x[i]
+            ccdf = 1 - np.arange(len(x)) / len(x)
             ax.loglog(x, ccdf, color=colors[f], label=f, linewidth=1.6)
+
         ax.set_xlabel(name)
         ax.grid(which="minor", visible=False)
+
     axes[0].set_ylabel("P(degree ≥ k)")
     axes[0].set_title("Citation-graph degree distributions (CCDF)")
     axes[1].legend(loc="lower left", fontsize=8)
@@ -198,15 +217,20 @@ def fig_global_degree_ccdf(works, fields, colors, out):
         ("references (length of reference list)", seeds["referenced_works"].map(len)),
     ]
     fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+
     for ax, (name, vals) in zip(axes, series):
         for f in fields:
             x = np.sort(vals[seeds["label"] == f].values)
             x = x[x > 0]
+
             if len(x) == 0:
                 continue
+
             ax.loglog(x, 1 - np.arange(len(x)) / len(x), color=colors[f], label=f, linewidth=1.6)
+
         ax.set_xlabel(name)
         ax.grid(which="minor", visible=False)
+
     axes[0].set_ylabel("P(degree ≥ k)")
     axes[0].set_title("Global degree distributions of seed papers (CCDF)")
     axes[1].legend(loc="lower left", fontsize=8)
@@ -223,6 +247,7 @@ def node_table(G, works):
     df["out_degree"] = pd.Series(dict(G.out_degree()))
     df["clustering"] = pd.Series(nx.clustering(U))
     df["n_authors"] = df["author_ids"].map(len)
+
     return df.drop(columns="author_ids")
 
 
@@ -239,22 +264,30 @@ def fig_node_metrics(nodes, fields, colors, out):
     ]
     fig, axes = plt.subplots(1, 4, figsize=(12, 3.6), sharey=True)
     pos = np.arange(len(fields))[::-1]
+
     for ax, (col, title, log) in zip(axes, panels):
         data = [seeds.loc[seeds["label"] == f, col].dropna().values for f in fields]
-        if log:  # plot log10(1 + x) but label the ticks with the original values
+
+        # plot log10(1 + x) but label the ticks with the original values
+        if log:
             data = [np.log10(d + 1) for d in data]
+
         bp = ax.boxplot(data, positions=pos, orientation="horizontal", widths=0.55, patch_artist=True,
                         showfliers=False, medianprops={"color": INK, "linewidth": 1.5},
                         whiskerprops={"color": INK_2}, capprops={"color": INK_2})
+
         for patch, f in zip(bp["boxes"], fields):
             patch.set_facecolor(colors[f])
             patch.set_edgecolor(SURFACE)
+
         if log:
             hi = max((d.max() for d in data if len(d)), default=1)
             vals = [v for v in (0, 1, 3, 10, 30, 100, 300, 1000) if np.log10(v + 1) <= hi + 0.05]
             ax.set_xticks(np.log10(np.array(vals) + 1), [str(v) for v in vals])
+
         ax.set_title(title, fontsize=9, fontweight="normal", color=INK_2)
         ax.grid(axis="y", visible=False)
+
     axes[0].set_yticks(pos, fields)
     fig.suptitle("Per-paper network features, by field (log scale except clustering)", x=0.01, ha="left",
                  fontsize=11, fontweight="bold")
@@ -266,6 +299,7 @@ def fig_node_metrics(nodes, fields, colors, out):
 def fig_network_layout(G, works, fields, colors, out, max_nodes, seed):
     """Force-directed drawing of the largest component among the highest-degree papers."""
     U = G.to_undirected()
+
     # the full graph is too large to draw: keep the max_nodes best-connected papers
     deg = dict(U.degree())
     top = sorted(deg, key=deg.get, reverse=True)[:max_nodes]
@@ -276,11 +310,14 @@ def fig_network_layout(G, works, fields, colors, out, max_nodes, seed):
 
     fig, ax = plt.subplots(figsize=(8, 8))
     nx.draw_networkx_edges(H, pos, ax=ax, edge_color="#c9c8c0", width=0.25, alpha=0.5)
-    for f in ["Other"] + fields:  # draw Other first so labeled fields sit on top
+
+    # draw Other first so labeled fields sit on top
+    for f in ["Other"] + fields:
         nodes = [n for n in H if lab.get(n) == f]
         nx.draw_networkx_nodes(H, pos, nodelist=nodes, ax=ax, node_size=10,
                                node_color=colors[f], edgecolors=SURFACE, linewidths=0.3,
                                label=f"{f} ({len(nodes)})")
+
     ax.set_axis_off()
     ax.legend(loc="lower left", fontsize=8, markerscale=2)
     ax.set_title(f"Citation network: {len(H):,} best-connected papers, colored by field")
@@ -304,11 +341,13 @@ def field_summary(G, A, works, nodes, coauth, fields):
     )
 
     rows = []
+
     for f in fields:
         # undirected citation subgraph induced by this field's papers
         members = [n for n in G if lab.get(n) == f]
         sub = G.subgraph(members).to_undirected()
         out_edges = (src == f).sum()
+
         # co-authorship subgraph induced by this field's authors
         authors = [a for a in author_field.index[author_field == f] if a in A]
         asub = A.subgraph(authors)
@@ -327,6 +366,7 @@ def field_summary(G, A, works, nodes, coauth, fields):
             "coauth_avg_clustering": nx.average_clustering(asub) if len(asub) else np.nan,
             "coauth_components": nx.number_connected_components(asub) if len(asub) else 0,
         })
+
     return pd.DataFrame(rows).set_index("field")
 
 
@@ -356,8 +396,10 @@ def main() -> None:
 
     summary = field_summary(G, A, works, nodes, coauth, fields)
     summary.to_csv(args.out / "field_summary.csv")
+
     with pd.option_context("display.width", 250, "display.max_columns", None, "display.float_format", "{:.3f}".format):
         print("\n", summary)
+
     print(f"\nfigures written to {args.out}/, node features to {args.data}/node_features.parquet")
 
 

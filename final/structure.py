@@ -52,17 +52,20 @@ def small_world(U: nx.Graph, n_sources: int, seed: int) -> dict:
     rng = np.random.default_rng(seed)
     sources = rng.choice(np.array(giant.nodes), size=min(n_sources, len(giant)), replace=False)
     total, pairs, longest = 0, 0, 0
+
     for s in sources:
         # one BFS gives the distances d_sj from s to every other node j of the component
         d = nx.single_source_shortest_path_length(giant, s)
         total += sum(d.values())
         pairs += len(d) - 1
         longest = max(longest, max(d.values()))
+
     return {
         "giant_fraction": len(giant) / len(U),
         "mean_distance": total / pairs,
         "ln_n": float(np.log(len(giant))),
-        "diameter_lower_bound": longest,  # max distance seen from the sampled sources
+        # max distance seen from the sampled sources
+        "diameter_lower_bound": longest,
     }
 
 
@@ -75,6 +78,7 @@ def powerlaw_alpha(k: np.ndarray, k_min: int) -> tuple[float, float, int]:
     """
     tail = k[k >= k_min]
     alpha = 1 + len(tail) / np.log(tail / (k_min - 0.5)).sum()
+
     return float(alpha), float((alpha - 1) / np.sqrt(len(tail))), len(tail)
 
 
@@ -89,9 +93,12 @@ def modularity(A: sp.csr_matrix, g: np.ndarray) -> tuple[float, float]:
     k = np.asarray(A.sum(1)).ravel()
     two_m = k.sum()
     codes = pd.factorize(g)[0]
-    G = sp.csr_matrix((np.ones(len(codes)), (np.arange(len(codes)), codes)))  # n x groups indicator
+
+    # n x groups indicator
+    G = sp.csr_matrix((np.ones(len(codes)), (np.arange(len(codes)), codes)))
     e_cc = (G.T @ A @ G).diagonal() / two_m
     a_c = (G.T @ k) / two_m
+
     return float((e_cc - a_c**2).sum()), float(1 - (a_c**2).sum())
 
 
@@ -106,9 +113,11 @@ def spectral_bisection(A: sp.csr_matrix, seed: int = 0) -> np.ndarray:
     k = np.asarray(A.sum(1)).ravel()
     two_m = k.sum()
     B = LinearOperator(A.shape, matvec=lambda x: A @ x - k * (k @ x) / two_m, dtype=float)
+
     # largest algebraic eigenvalue; the start vector must not be constant because B1 = 0
     v0 = np.random.default_rng(seed).standard_normal(A.shape[0])
     _, u = eigsh(B, k=1, which="LA", v0=v0)
+
     return np.where(u[:, 0] >= 0, 1, -1)
 
 
@@ -117,6 +126,7 @@ def louvain(U: nx.Graph, seed: int) -> pd.Series:
     hill-climbing heuristic of Lec 20 Sec. 1.1. Returns community id per node,
     numbered from 0 in order of decreasing size."""
     comms = sorted(nx.community.louvain_communities(U, seed=seed), key=len, reverse=True)
+
     return pd.Series({n: i for i, c in enumerate(comms) for n in c}, name="community")
 
 
@@ -130,13 +140,16 @@ def community_vote(seeds, labels, comm, folds, classes):
     ids, y = seeds["id"].to_numpy(), seeds["field"].to_numpy()
     known = labels[labels.isin(classes)]
     f1s, accs = [], []
+
     for tr, te in folds:
-        visible = known.drop(ids[te])  # hide the test fold's own labels
+        # hide the test fold's own labels
+        visible = known.drop(ids[te])
         majority = visible.groupby(comm.reindex(visible.index).to_numpy()).agg(lambda s: s.mode().iat[0])
         fallback = Counter(y[tr]).most_common(1)[0][0]
         p = comm.reindex(ids[te]).map(majority).fillna(fallback).to_numpy()
         f1s.append(f1_score(y[te], p, average="macro"))
         accs.append(accuracy_score(y[te], p))
+
     return np.mean(f1s), np.std(f1s), np.mean(accs)
 
 
@@ -144,6 +157,7 @@ def eta_squared(x: np.ndarray, groups: np.ndarray) -> float:
     """Share of the variance of x explained by group membership (between-group / total)."""
     df = pd.DataFrame({"x": x, "g": groups})
     means = df.groupby("g")["x"].transform("mean")
+
     return float(((means - df["x"].mean()) ** 2).sum() / ((df["x"] - df["x"].mean()) ** 2).sum())
 
 
@@ -155,10 +169,12 @@ def fig_community_fields(comm, labels, classes, path, top=10):
     share = tab.div(tab.sum(axis=1), axis=0)
     fig, ax = plt.subplots(figsize=(7.2, 0.36 * top + 1.6))
     im = ax.imshow(share.values, cmap=BLUES, vmin=0, vmax=1, aspect="auto")
+
     for i in range(share.shape[0]):
         for j in range(share.shape[1]):
             v = share.values[i, j]
             ax.text(j, i, f"{v:.0%}", ha="center", va="center", fontsize=8, color="white" if v > 0.5 else INK)
+
     ax.set_xticks(range(share.shape[1]), [shorten(c) for c in share.columns], rotation=30, ha="right")
     ax.set_yticks(range(top), [f"community {i + 1}  (n = {n:,})" for i, n in enumerate(tab.sum(axis=1))])
     ax.grid(False)
@@ -193,10 +209,13 @@ def main() -> None:
     classes = sorted(set(y))
     folds = list(StratifiedKFold(args.folds, shuffle=True, random_state=args.seed).split(seeds, y))
 
-    G = build_graph(works, cites)  # directed: edge u -> v means u cites v
+    # directed: edge u -> v means u cites v
+    G = build_graph(works, cites)
     U = G.to_undirected()
     nodes = list(U.nodes)
-    A = nx.to_scipy_sparse_array(U, nodelist=nodes, format="csr", dtype=float)  # symmetric adjacency
+
+    # symmetric adjacency
+    A = nx.to_scipy_sparse_array(U, nodelist=nodes, format="csr", dtype=float)
     out: dict = {"n": len(nodes), "m": U.number_of_edges()}
 
     # 1. components and small world
@@ -209,6 +228,7 @@ def main() -> None:
     in_deg = pd.Series(dict(G.in_degree()))
     out["alpha_in_degree"] = {}
     print(f"\nin-degree tail exponent (MLE, k_min = {args.k_min}):")
+
     for name, ids in [("all papers", labels.index), *((c, labels.index[labels == c]) for c in classes)]:
         a, se, n_tail = powerlaw_alpha(in_deg.reindex(ids).to_numpy(), args.k_min)
         out["alpha_in_degree"][name] = {"alpha": a, "se": se, "n_tail": n_tail}
@@ -233,6 +253,7 @@ def main() -> None:
     out["isolated_nodes"] = int((np.asarray(A.sum(1)).ravel() == 0).sum())
     in_six = labels.index[labels.isin(classes)]
     ami = adjusted_mutual_info_score(labels[in_six], comm.reindex(in_six))
+
     # purity: share of papers whose field is the most common field of their community
     purity = (pd.crosstab(comm.reindex(in_six).to_numpy(), labels[in_six].to_numpy()).max(axis=1).sum() / len(in_six))
     out["louvain"] = {"Q": Q_louvain, "n_communities": int(len(sizes)),
@@ -252,6 +273,7 @@ def main() -> None:
     comp = pd.crosstab(side_field[keep].to_numpy(), side[keep].to_numpy(), normalize="index")
     out["spectral_bisection"] = {"Q": Q_spec, "share_on_positive_side": {c: float(comp.loc[c].get(1, 0)) for c in classes}}
     print(f"\nspectral bisection (leading eigenvector of B): Q = {Q_spec:.3f}; share of each field with s_i = +1:")
+
     for c in classes:
         print(f"  {shorten(c):<18} {comp.loc[c].get(1, 0):.1%}")
 
@@ -282,11 +304,13 @@ def main() -> None:
         "GB: no position features": [c for c in X if c not in position and c != "community"],
         "GB: community id instead of position": [c for c in X if c not in position],
     }
+
     for name, cols in feature_sets.items():
         gb = HistGradientBoostingClassifier(random_state=args.seed,
                                             categorical_features=["community"] if "community" in cols else None)
         f1, sd, acc, _ = cv_eval(gb, X[cols], y, folds)
         rows.append({"method": name, "uses_labels_of_others": False, "macro_f1": f1, "f1_std": sd, "accuracy": acc})
+
     res = pd.DataFrame(rows).set_index("method")
     res.to_csv(args.data / "results_community.csv")
     print("\n" + res.to_string(float_format="{:.3f}".format))
