@@ -225,3 +225,17 @@ __marimo__/
 # project outputs
 data/
 /figures/
+
+# LaTeX build files
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.fdb_latexmk
+report/*.fls
+report/*.log
+report/*.out
+
+# scratch files not part of the submission
+report/template.*
+report/report-typst.pdf
+report/2026-06-08-12-32-36.png

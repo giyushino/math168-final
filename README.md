@@ -2,11 +2,11 @@
 
 Math 168 final project (Tyler Do, Andrew Suh, Allan Zhang): can a paper's research
 field be identified from the structure of the citation network? Data from
-[OpenAlex](https://openalex.org); report in `report/report.typ`.
+[OpenAlex](https://openalex.org); report in `report/report.tex` (PNAS template), compiled to `report/report.pdf`.
 
 ## Running
 
-Requires [uv](https://docs.astral.sh/uv/) and, for the report, [Typst](https://typst.app).
+Requires [uv](https://docs.astral.sh/uv/) and, for the report, a LaTeX distribution with `latexmk`.
 Run every command from the repository root, in this order:
 
 ```sh
@@ -33,7 +33,7 @@ uv run python final/structure.py
 
 # 7. method-comparison figure, then the report
 uv run python final/results_figure.py
-typst compile report/report.typ
+(cd report && latexmk -pdf report.tex)
 ```
 
 `data/` is not tracked; steps 3-7 only need the files written by step 1.
