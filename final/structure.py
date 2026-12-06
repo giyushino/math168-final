@@ -17,7 +17,7 @@ Everything here follows a definition from the Math 168 lecture notes, cited inli
 
 Writes:
   data/results_structure.json, data/results_community.csv
-  <figures>/community_fields.png
+  <figures>/community_fields.pdf
 
 Usage:
   uv run python final/structure.py
@@ -42,7 +42,7 @@ from sklearn.model_selection import StratifiedKFold
 
 from classify import cv_eval
 from features import FEATURE_GROUPS, build_graph
-from visualize import BLUES, INK, plt, shorten
+from visualize import BLUES, COL, INK, SMALL, heatmap_axes, plt, save, shorten
 
 
 # ---- 1. components and small-world effect (Lec 11 Sec. 2.1-2.2) --------------
@@ -167,24 +167,22 @@ def fig_community_fields(comm, labels, classes, path, top=10):
     tab = pd.crosstab(comm.reindex(lab.index), lab).reindex(columns=[*classes, "Other"], fill_value=0)
     tab = tab.loc[tab.sum(axis=1).sort_values(ascending=False).index[:top]]
     share = tab.div(tab.sum(axis=1), axis=0)
-    fig, ax = plt.subplots(figsize=(7.2, 0.36 * top + 1.6))
+    fig, ax = plt.subplots(figsize=(COL, 0.19 * top + 1.0), layout="constrained")
     im = ax.imshow(share.values, cmap=BLUES, vmin=0, vmax=1, aspect="auto")
 
     for i in range(share.shape[0]):
         for j in range(share.shape[1]):
             v = share.values[i, j]
-            ax.text(j, i, f"{v:.0%}", ha="center", va="center", fontsize=8, color="white" if v > 0.5 else INK)
+            ax.text(j, i, f"{v:.0%}", ha="center", va="center", fontsize=SMALL, color="white" if v > 0.5 else INK)
 
     ax.set_xticks(range(share.shape[1]), [shorten(c) for c in share.columns], rotation=30, ha="right")
-    ax.set_yticks(range(top), [f"community {i + 1}  (n = {n:,})" for i, n in enumerate(tab.sum(axis=1))])
+    ax.set_yticks(range(top), [f"{i + 1}  (n = {n:,})" for i, n in enumerate(tab.sum(axis=1))])
+    ax.set_ylabel("Community (largest first)")
     ax.grid(False)
     ax.set_xlabel("OpenAlex field of the community's papers")
-    ax.set_title("Field composition of the largest detected communities")
-    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02, format=lambda x, _: f"{x:.0%}")
-    cb.outline.set_visible(False)
-    fig.tight_layout()
-    fig.savefig(path)
-    plt.close(fig)
+    ax.set_title("Field composition of the largest communities")
+    heatmap_axes(fig, ax, im)
+    save(fig, path)
 
 
 def main() -> None:
@@ -260,7 +258,7 @@ def main() -> None:
                       "n_communities_100plus": int((sizes >= 100).sum()), "AMI_with_field": ami, "purity": purity}
     print(f"Louvain: {len(sizes)} communities ({(sizes >= 100).sum()} with >= 100 papers), Q = {Q_louvain:.3f}, "
           f"AMI with field = {ami:.3f}, purity = {purity:.3f}")
-    fig_community_fields(comm, labels, classes, args.figures / "community_fields.png")
+    fig_community_fields(comm, labels, classes, args.figures / "community_fields.pdf")
 
     # 4b. spectral bisection on the giant component: which fields land on each side?
     giant = max(nx.connected_components(U), key=len)
@@ -317,7 +315,7 @@ def main() -> None:
 
     (args.data / "results_structure.json").write_text(json.dumps(out, indent=2))
     print(f"\nwrote {args.data}/results_structure.json, {args.data}/results_community.csv, "
-          f"{args.figures}/community_fields.png")
+          f"{args.figures}/community_fields.pdf")
 
 
 if __name__ == "__main__":

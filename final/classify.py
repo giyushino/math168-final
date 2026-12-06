@@ -12,7 +12,7 @@ evaluates on *seed* papers with stratified k-fold cross-validation (macro-F1):
 
 Writes:
   data/results_models.csv, data/results_ablation.csv, data/results_importance.csv
-  <figures>/confusion_matrix.png, <figures>/feature_importance.png
+  <figures>/confusion_matrix.pdf, <figures>/feature_importance.pdf
 
 Usage:
   uv run python final/classify.py
@@ -42,7 +42,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 from features import FEATURE_GROUPS
-from visualize import BLUES, INK, INK_2, SERIES, plt, shorten
+from visualize import AXIS, BLUES, COL, INK, SERIES, SMALL, heatmap_axes, legend_below, plt, save, shorten
 
 
 def scaled(model):
@@ -131,25 +131,22 @@ def fig_confusion(y, pred, classes, title, path):
     """Heatmap of the confusion matrix; each row (true field) sums to 100%."""
     cm = confusion_matrix(y, pred, labels=classes, normalize="true")
     names = [shorten(c) for c in classes]
-    fig, ax = plt.subplots(figsize=(6.6, 5))
+    fig, ax = plt.subplots(figsize=(COL, 2.7), layout="constrained")
     im = ax.imshow(cm, cmap=BLUES, vmin=0, vmax=1)
 
     for i in range(len(classes)):
         for j in range(len(classes)):
-            ax.text(j, i, f"{cm[i, j]:.0%}", ha="center", va="center", fontsize=8,
+            ax.text(j, i, f"{cm[i, j]:.0%}", ha="center", va="center", fontsize=SMALL,
                     color="white" if cm[i, j] > 0.5 else INK)
 
     ax.set_xticks(range(len(classes)), names, rotation=30, ha="right")
     ax.set_yticks(range(len(classes)), names)
     ax.grid(False)
-    ax.set_xlabel("predicted field")
-    ax.set_ylabel("true field")
+    ax.set_xlabel("Predicted field")
+    ax.set_ylabel("True field")
     ax.set_title(title)
-    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02, format=lambda x, _: f"{x:.0%}")
-    cb.outline.set_visible(False)
-    fig.tight_layout()
-    fig.savefig(path)
-    plt.close(fig)
+    heatmap_axes(fig, ax, im)
+    save(fig, path)
 
 
 def fig_importance(imp: pd.DataFrame, path):
@@ -158,18 +155,16 @@ def fig_importance(imp: pd.DataFrame, path):
     groups = list(FEATURE_GROUPS)
     colors = dict(zip(groups, SERIES))
     imp = imp.sort_values("mean")
-    fig, ax = plt.subplots(figsize=(7, 0.3 * len(imp) + 1.2))
+    fig, ax = plt.subplots(figsize=(COL, 0.13 * len(imp) + 1.0), layout="constrained")
     y = np.arange(len(imp))
     ax.barh(y, imp["mean"], xerr=imp["std"], height=0.62,
-            color=[colors[group_of[f]] for f in imp.index], error_kw={"ecolor": INK_2, "lw": 1})
+            color=[colors[group_of[f]] for f in imp.index], error_kw={"ecolor": AXIS, "lw": 0.8})
     ax.set_yticks(y, imp.index)
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel("drop in macro-F1 when feature is shuffled")
+    ax.set_xlabel("Drop in macro-F1 when the feature is shuffled")
     ax.set_title("Permutation importance (gradient boosting)")
-    ax.legend(handles=[Patch(color=colors[g], label=g) for g in groups], loc="lower right", fontsize=8)
-    fig.tight_layout()
-    fig.savefig(path)
-    plt.close(fig)
+    legend_below(fig, [Patch(color=colors[g]) for g in groups], [g.replace("_", " ") for g in groups], ncol=5)
+    save(fig, path)
 
 
 def main() -> None:
@@ -216,7 +211,7 @@ def main() -> None:
 
     gb = make_models(args.seed)["gradient boosting"]
     fig_confusion(y, preds["gradient boosting"], classes,
-                  "Gradient boosting: true vs. predicted field", args.figures / "confusion_matrix.png")
+                  "Gradient boosting: true vs. predicted field", args.figures / "confusion_matrix.pdf")
 
     # 2. feature-group ablation: retrain with one group alone, and with one group left out
     rows = [{"features": "all", "macro_f1": res.loc["gradient boosting", "macro_f1"],
@@ -250,7 +245,7 @@ def main() -> None:
     imps = np.array(imps)
     imp = pd.DataFrame({"mean": imps.mean(0), "std": imps.std(0)}, index=features)
     imp.sort_values("mean", ascending=False).to_csv(args.data / "results_importance.csv")
-    fig_importance(imp, args.figures / "feature_importance.png")
+    fig_importance(imp, args.figures / "feature_importance.pdf")
     print("permutation importance (drop in macro-F1):")
     print(imp.sort_values("mean", ascending=False).to_string(float_format="{:.3f}".format))
     print(f"\nresults in {args.data}/results_*.csv, figures in {args.figures}/")

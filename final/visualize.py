@@ -1,13 +1,15 @@
 """Exploratory figures + per-field network summary for data produced by ingest.py.
 
-Writes to figures/:
-  field_counts.png       papers per field (seed vs. cited/hydrated)
-  citation_mixing.png    share of each field's citations that go to each field
-  degree_ccdf.png        degree distributions of the citation graph, per field
-  global_degree_ccdf.png OpenAlex cited_by_count / reference-list length, per field
-  node_metrics.png       per-paper degree, clustering coefficient, team size, by field
-  network_layout.png     force-directed drawing of the densest part of the graph
+Writes to figures/ (vector PDFs, sized for a PNAS column or page width):
+  field_counts.pdf       papers per field (seed vs. cited/hydrated)
+  citation_mixing.pdf    share of each field's citations that go to each field
+  degree_ccdf.pdf        degree distributions of the citation graph, per field
+  global_degree_ccdf.pdf OpenAlex cited_by_count / reference-list length, per field
+  node_metrics.pdf       per-paper degree, clustering coefficient, team size, by field
+  network_layout.pdf     force-directed drawing of the densest part of the graph
   field_summary.csv      graph-level metrics per field (citation + coauthor graphs)
+
+This module also defines the plot style shared by every figure script.
 
 Usage:
   uv run python final/visualize.py                 # reads data/, writes figures/
@@ -29,41 +31,112 @@ import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
 
 # ---- style ---------------------------------------------------------------
-# Categorical slots in fixed order (validated for CVD separation); "Other" is gray.
-SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
-OTHER = "#b4b2a9"
-SURFACE = "#fcfcfb"
-INK = "#0b0b0b"
-INK_2 = "#52514e"
+# Blue-family palette on a white background. Plots with two or three series use the
+# blues only. Six fields cannot be told apart in blues alone, so the categorical slots
+# add three accents; related fields get related hues (CS / physics / mathematics in
+# blues, medicine / biochemistry in warm colors). "Other" is a pale slate.
+NAVY = "#0b2e59"
+BLUE = "#0a7bf0"
+SKY = "#2bb8f5"
+CORAL = "#ef5d60"
+TEAL = "#17a398"
+AMBER = "#f2a900"
+SERIES = [BLUE, SKY, CORAL, NAVY, TEAL, AMBER, "#5c6fe0", "#8fa6bf"]
+OTHER = "#d3dce6"
+SURFACE = "#ffffff"
+INK = "#000000"
+INK_2 = "#000000"
+GRID = "#e3eaf2"
+AXIS = "#b8c4d1"
 BLUES = LinearSegmentedColormap.from_list(
-    "blues", ["#f4f8fd", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
+    "blues", ["#ffffff", "#e6f5fe", "#a9e0fb", "#2bb8f5", "#0a7bf0", "#0046b0", "#0b2e59"]
 )
+
+# Figure widths in inches at final printed size (PNAS: one column 8.7 cm, two columns 17.8 cm),
+# so the font sizes below are the sizes on the page (PNAS asks for 6-12 pt).
+COL = 3.43
+WIDE = 7.0
+
+# font size of numbers written inside heatmap cells and next to bars
+SMALL = 5.5
+
+# vector output; "pdf" or "svg"
+FIG_FORMAT = "pdf"
+
+
+# Computer Modern, to match the report text: CMU Serif if installed, else matplotlib's bundled cmr10
+FONT = ["CMU Serif", "cmr10", "serif"]
+
 
 plt.rcParams.update(
     {
+        "font.family": FONT,
+        "mathtext.fontset": "cm",
+        "axes.formatter.use_mathtext": True,
+        "font.size": 6.5,
+        "text.color": INK,
         "figure.facecolor": SURFACE,
         "axes.facecolor": SURFACE,
         "savefig.facecolor": SURFACE,
-        "axes.edgecolor": "#d6d5ce",
-        "axes.labelcolor": INK_2,
+        "axes.edgecolor": AXIS,
+        "axes.linewidth": 0.6,
+        "axes.labelcolor": INK,
         "axes.titlecolor": INK,
-        "axes.titlesize": 11,
-        "axes.titleweight": "bold",
+        "axes.titlesize": 7.5,
+        "axes.titleweight": "normal",
         "axes.titlelocation": "left",
+        "axes.titlepad": 6,
         "axes.spines.top": False,
         "axes.spines.right": False,
+        "axes.spines.left": False,
         "axes.grid": True,
-        "grid.color": "#ebeae4",
-        "grid.linewidth": 0.8,
+        "grid.color": GRID,
+        "grid.linewidth": 0.6,
         "axes.axisbelow": True,
         "xtick.color": INK_2,
         "ytick.color": INK_2,
-        "font.size": 9,
+        "xtick.major.width": 0.6,
+        "xtick.major.size": 2.5,
+        "xtick.minor.size": 0,
+        "ytick.major.size": 0,
+        "ytick.minor.size": 0,
         "legend.frameon": False,
-        "lines.linewidth": 2,
+        "legend.fontsize": 6,
+        "lines.linewidth": 1.2,
         "figure.dpi": 150,
+        "savefig.dpi": 300,
+        # embed fonts as TrueType in PDFs, and as outlines in SVGs
+        "pdf.fonttype": 42,
+        "svg.fonttype": "path",
     }
 )
+
+
+def save(fig, path) -> None:
+    """Write the figure as a vector file (extension replaced by FIG_FORMAT) and close it."""
+    fig.savefig(Path(path).with_suffix("." + FIG_FORMAT))
+    plt.close(fig)
+
+
+def legend_below(fig, handles=None, labels=None, ncol=3) -> None:
+    """Frameless legend centered under the axes, as in the reference style."""
+    if handles is None:
+        handles, labels = fig.axes[0].get_legend_handles_labels()
+
+    fig.legend(handles, labels, loc="outside lower center", ncol=ncol, handlelength=1.6, columnspacing=1.2)
+
+
+# line styles cycled together with the colors, so curves stay distinguishable in grayscale
+LINESTYLES = ["-", "--", "-.", ":", (0, (5, 1)), (0, (3, 1, 1, 1))]
+
+
+def heatmap_axes(fig, ax, im) -> None:
+    """Shared finish for heatmaps: no spines or tick marks, percent colorbar without outline."""
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0)
+    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02, format=lambda x, _: f"{x:.0%}")
+    cb.outline.set_visible(False)
+    cb.ax.tick_params(length=0)
 
 
 def shorten(name: str) -> str:
@@ -118,22 +191,20 @@ def fig_field_counts(works, fields, colors, out):
     seed = works[works["is_seed"]]["label"].value_counts().reindex(order, fill_value=0)
     cited = works[~works["is_seed"]]["label"].value_counts().reindex(order, fill_value=0)
 
-    fig, ax = plt.subplots(figsize=(7, 3.6))
+    fig, ax = plt.subplots(figsize=(COL, 2.2), layout="constrained")
     y = np.arange(len(order))[::-1]
     c = [colors[f] for f in order]
-    ax.barh(y, seed, color=c, height=0.62, edgecolor=SURFACE, linewidth=2)
-    ax.barh(y, cited, left=seed, color=c, alpha=0.4, height=0.62, edgecolor=SURFACE, linewidth=2)
+    ax.barh(y, seed, color=c, height=0.62, edgecolor=SURFACE, linewidth=1)
+    ax.barh(y, cited, left=seed, color=c, alpha=0.4, height=0.62, edgecolor=SURFACE, linewidth=1)
 
     for yi, s, k in zip(y, seed, cited):
-        ax.text(s + k, yi, f"  {s + k:,}", va="center", color=INK_2, fontsize=8)
+        ax.text(s + k, yi, f"  {s + k:,}", va="center", color=INK, fontsize=SMALL)
 
     ax.set_yticks(y, order)
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel("papers")
+    ax.set_xlabel("Papers")
     ax.set_title("Papers per field (solid = seeds, light = cited works)")
-    fig.tight_layout()
-    fig.savefig(out / "field_counts.png")
-    plt.close(fig)
+    save(fig, out / "field_counts")
 
 
 def fig_citation_mixing(works, cites, fields, out):
@@ -149,26 +220,23 @@ def fig_citation_mixing(works, cites, fields, out):
     m = pd.crosstab(e["src"], e["dst"]).reindex(index=fields, columns=order, fill_value=0)
     share = m.div(m.sum(axis=1), axis=0)
 
-    fig, ax = plt.subplots(figsize=(7.2, 4.4))
+    fig, ax = plt.subplots(figsize=(COL, 2.5), layout="constrained")
     im = ax.imshow(share.values, cmap=BLUES, vmin=0, vmax=1, aspect="auto")
 
     for i in range(share.shape[0]):
         for j in range(share.shape[1]):
             v = share.values[i, j]
-            ax.text(j, i, f"{v:.0%}", ha="center", va="center", fontsize=8,
+            ax.text(j, i, f"{v:.0%}", ha="center", va="center", fontsize=SMALL,
                     color="white" if v > 0.5 else INK)
 
     ax.set_xticks(range(len(order)), order, rotation=30, ha="right")
     ax.set_yticks(range(len(fields)), fields)
     ax.grid(False)
-    ax.set_xlabel("cited paper's field")
-    ax.set_ylabel("citing paper's field")
-    ax.set_title("Where each field's citations go (row-normalized)")
-    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02, format=lambda x, _: f"{x:.0%}")
-    cb.outline.set_visible(False)
-    fig.tight_layout()
-    fig.savefig(out / "citation_mixing.png")
-    plt.close(fig)
+    ax.set_xlabel("Cited paper's field")
+    ax.set_ylabel("Citing paper's field")
+    ax.set_title("Where each field's citations go")
+    heatmap_axes(fig, ax, im)
+    save(fig, out / "citation_mixing")
 
 
 def fig_degree_ccdf(G, works, fields, colors, out):
@@ -178,10 +246,10 @@ def fig_degree_ccdf(G, works, fields, colors, out):
     line on these log-log axes.
     """
     lab = works.set_index("id")["label"]
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(COL, 2.3), sharey=True, layout="constrained")
 
-    for ax, (name, deg) in zip(axes, [("in-degree (times cited in sample)", G.in_degree),
-                                      ("out-degree (references in sample)", G.out_degree)]):
+    for ax, (name, deg) in zip(axes, [("In-degree k (times cited)", G.in_degree),
+                                      ("Out-degree k (references)", G.out_degree)]):
         d = pd.Series(dict(deg))
 
         for f in fields:
@@ -195,17 +263,15 @@ def fig_degree_ccdf(G, works, fields, colors, out):
 
             # share of papers with degree >= x[i]
             ccdf = 1 - np.arange(len(x)) / len(x)
-            ax.loglog(x, ccdf, color=colors[f], label=f, linewidth=1.6)
+            ax.loglog(x, ccdf, color=colors[f], label=f, linestyle=LINESTYLES[fields.index(f) % len(LINESTYLES)])
 
         ax.set_xlabel(name)
         ax.grid(which="minor", visible=False)
 
-    axes[0].set_ylabel("P(degree ≥ k)")
-    axes[0].set_title("Citation-graph degree distributions (CCDF)")
-    axes[1].legend(loc="lower left", fontsize=8)
-    fig.tight_layout()
-    fig.savefig(out / "degree_ccdf.png")
-    plt.close(fig)
+    axes[0].set_ylabel("Share of papers with degree ≥ k")
+    axes[0].set_title("Degree distributions by field")
+    legend_below(fig)
+    save(fig, out / "degree_ccdf")
 
 
 def fig_global_degree_ccdf(works, fields, colors, out):
@@ -213,10 +279,10 @@ def fig_global_degree_ccdf(works, fields, colors, out):
     # above, these do not depend on which papers we happened to sample.
     seeds = works[works["is_seed"]]
     series = [
-        ("times cited (OpenAlex cited_by_count)", seeds["cited_by_count"].fillna(0)),
-        ("references (length of reference list)", seeds["referenced_works"].map(len)),
+        ("Times cited k (OpenAlex)", seeds["cited_by_count"].fillna(0)),
+        ("References k (list length)", seeds["referenced_works"].map(len)),
     ]
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(COL, 2.3), sharey=True, layout="constrained")
 
     for ax, (name, vals) in zip(axes, series):
         for f in fields:
@@ -226,17 +292,16 @@ def fig_global_degree_ccdf(works, fields, colors, out):
             if len(x) == 0:
                 continue
 
-            ax.loglog(x, 1 - np.arange(len(x)) / len(x), color=colors[f], label=f, linewidth=1.6)
+            ax.loglog(x, 1 - np.arange(len(x)) / len(x), color=colors[f], label=f,
+                      linestyle=LINESTYLES[fields.index(f) % len(LINESTYLES)])
 
         ax.set_xlabel(name)
         ax.grid(which="minor", visible=False)
 
-    axes[0].set_ylabel("P(degree ≥ k)")
-    axes[0].set_title("Global degree distributions of seed papers (CCDF)")
-    axes[1].legend(loc="lower left", fontsize=8)
-    fig.tight_layout()
-    fig.savefig(out / "global_degree_ccdf.png")
-    plt.close(fig)
+    axes[0].set_ylabel("Share of papers with degree ≥ k")
+    axes[0].set_title("Global degree distributions of seed papers")
+    legend_below(fig)
+    save(fig, out / "global_degree_ccdf")
 
 
 def node_table(G, works):
@@ -257,12 +322,12 @@ def fig_node_metrics(nodes, fields, colors, out):
     # rarely cited by other sampled papers and their in-degree is ~always 0
     seeds = nodes
     panels = [
-        ("out_degree", "references to other papers in sample", True),
-        ("in_degree", "citations from papers in sample", True),
-        ("clustering", "local clustering coefficient", False),
-        ("n_authors", "authors per paper", True),
+        ("out_degree", "References to papers in sample", True),
+        ("in_degree", "Citations from papers in sample", True),
+        ("clustering", "Local clustering coefficient", False),
+        ("n_authors", "Authors per paper", True),
     ]
-    fig, axes = plt.subplots(1, 4, figsize=(12, 3.6), sharey=True)
+    fig, axes = plt.subplots(1, 4, figsize=(WIDE, 1.9), sharey=True, layout="constrained")
     pos = np.arange(len(fields))[::-1]
 
     for ax, (col, title, log) in zip(axes, panels):
@@ -273,27 +338,23 @@ def fig_node_metrics(nodes, fields, colors, out):
             data = [np.log10(d + 1) for d in data]
 
         bp = ax.boxplot(data, positions=pos, orientation="horizontal", widths=0.55, patch_artist=True,
-                        showfliers=False, medianprops={"color": INK, "linewidth": 1.5},
-                        whiskerprops={"color": INK_2}, capprops={"color": INK_2})
+                        showfliers=False, medianprops={"color": SURFACE, "linewidth": 1.2},
+                        whiskerprops={"color": AXIS, "linewidth": 0.8}, capprops={"color": AXIS, "linewidth": 0.8})
 
         for patch, f in zip(bp["boxes"], fields):
             patch.set_facecolor(colors[f])
-            patch.set_edgecolor(SURFACE)
+            patch.set_edgecolor(colors[f])
 
         if log:
             hi = max((d.max() for d in data if len(d)), default=1)
             vals = [v for v in (0, 1, 3, 10, 30, 100, 300, 1000) if np.log10(v + 1) <= hi + 0.05]
             ax.set_xticks(np.log10(np.array(vals) + 1), [str(v) for v in vals])
 
-        ax.set_title(title, fontsize=9, fontweight="normal", color=INK_2)
+        ax.set_title(title)
         ax.grid(axis="y", visible=False)
 
     axes[0].set_yticks(pos, fields)
-    fig.suptitle("Per-paper network features, by field (log scale except clustering)", x=0.01, ha="left",
-                 fontsize=11, fontweight="bold")
-    fig.tight_layout()
-    fig.savefig(out / "node_metrics.png")
-    plt.close(fig)
+    save(fig, out / "node_metrics")
 
 
 def fig_network_layout(G, works, fields, colors, out, max_nodes, seed):
@@ -308,22 +369,28 @@ def fig_network_layout(G, works, fields, colors, out, max_nodes, seed):
     lab = works.set_index("id")["label"]
     pos = nx.spring_layout(H, seed=seed, k=1.5 / np.sqrt(len(H)), iterations=100)
 
-    fig, ax = plt.subplots(figsize=(8, 8))
-    nx.draw_networkx_edges(H, pos, ax=ax, edge_color="#c9c8c0", width=0.25, alpha=0.5)
+    fig, ax = plt.subplots(figsize=(COL, COL), layout="constrained")
+
+    # tens of thousands of edges: drawn as a bitmap inside the vector file to keep it small
+    edges = nx.draw_networkx_edges(H, pos, ax=ax, edge_color=AXIS, width=0.15, alpha=0.5)
+    edges.set_rasterized(True)
 
     # draw Other first so labeled fields sit on top
     for f in ["Other"] + fields:
         nodes = [n for n in H if lab.get(n) == f]
-        nx.draw_networkx_nodes(H, pos, nodelist=nodes, ax=ax, node_size=10,
-                               node_color=colors[f], edgecolors=SURFACE, linewidths=0.3,
+        nx.draw_networkx_nodes(H, pos, nodelist=nodes, ax=ax, node_size=2.5,
+                               node_color=colors[f], edgecolors=SURFACE, linewidths=0.1,
                                label=f"{f} ({len(nodes)})")
 
     ax.set_axis_off()
-    ax.legend(loc="lower left", fontsize=8, markerscale=2)
-    ax.set_title(f"Citation network: {len(H):,} best-connected papers, colored by field")
-    fig.tight_layout()
-    fig.savefig(out / "network_layout.png")
-    plt.close(fig)
+    ax.set_aspect("auto")
+    ax.set_title(f"Citation network: {len(H):,} best-connected papers")
+    legend_below(fig, *ax.get_legend_handles_labels(), ncol=3)
+
+    for h in fig.legends[0].legend_handles:
+        h.set_sizes([14])
+
+    save(fig, out / "network_layout")
 
 
 # ---- graph-level summary -------------------------------------------------
