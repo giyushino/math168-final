@@ -6,8 +6,8 @@ Reads data/results_models.csv (classify.py) and data/results_gnn_<gnn_train_on>.
 [results_figure] table of a config file (see config.py).
 
 Usage:
-  uv run python final/results_figure.py                      # configs/report.toml
-  uv run python final/results_figure.py configs/other.toml
+  uv run python final/results_figure.py                      # configs/report.json
+  uv run python final/results_figure.py configs/other.json
 """
 
 from __future__ import annotations

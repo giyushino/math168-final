@@ -15,8 +15,8 @@ Pipeline:
 Settings come from the [ingest] table of a config file (see config.py).
 
 Usage:
-  uv run python final/ingest.py                      # configs/report.toml
-  uv run python final/ingest.py configs/other.toml
+  uv run python final/ingest.py                      # configs/report.json
+  uv run python final/ingest.py configs/other.json
   uv run python final/ingest.py --list-fields        # print OpenAlex field ids
 """
 

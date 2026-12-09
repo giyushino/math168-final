@@ -19,8 +19,8 @@ Notes on the sample:
 Settings come from the [features] table of a config file (see config.py).
 
 Usage:
-  uv run python final/features.py                      # configs/report.toml
-  uv run python final/features.py configs/other.toml
+  uv run python final/features.py                      # configs/report.json
+  uv run python final/features.py configs/other.json
 """
 
 from __future__ import annotations

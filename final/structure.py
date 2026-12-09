@@ -15,16 +15,21 @@ Everything here follows a definition from the Math 168 lecture notes, cited inli
   5. communities vs. fields     do detected communities recover the fields, and do they
                                 explain the "position" features (HITS hub score)?
                                 Evaluated on the same folds as classify.py.
+  6. is the hub score special?  the hub score is the first singular vector of the
+                                citation matrix and concentrates on the densest field.
+                                (a) use the top k singular vectors as features instead;
+                                (b) remove the densest field and recompute the hub score
+                                                                 (Lec 7 Sec. 1.2, Lec 21 Sec. 3)
 
 Writes:
-  data/results_structure.json, data/results_community.csv
+  data/results_structure.json, data/results_community.csv, data/results_spectral.csv
   <figures>/community_fields.pdf
 
 Settings come from the [structure] table of a config file (see config.py).
 
 Usage:
-  uv run python final/structure.py                      # configs/report.toml
-  uv run python final/structure.py configs/other.toml
+  uv run python final/structure.py                      # configs/report.json
+  uv run python final/structure.py configs/other.json
 """
 
 from __future__ import annotations
@@ -36,7 +41,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-from scipy.sparse.linalg import LinearOperator, eigsh
+from scipy.sparse.linalg import LinearOperator, eigsh, svds
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import accuracy_score, adjusted_mutual_info_score, f1_score
 from sklearn.model_selection import StratifiedKFold
@@ -199,6 +204,33 @@ def fig_community_fields(comm, labels, classes, path, top=10):
     save(fig, path)
 
 
+# ---- 6. hub score as the first of several spectral coordinates (Lec 7, Lec 21) ----
+def hub_vectors(M: sp.csr_matrix, k: int, seed: int = 0) -> np.ndarray:
+    """
+    Top-k "hub-side" singular vectors of the citation matrix, one column each.
+
+    M[u, v] = 1 if u cites v, so M = A^T in the lecture's convention and the hub vector
+    (leading eigenvector of A^T A = M M^T, Lec 7 Sec. 1.2) is the first left singular
+    vector of M. Columns are ordered from the largest singular value down.
+    """
+    U, S, _ = svds(M, k=k, random_state=seed)
+    U = U[:, np.argsort(-S)]
+
+    # a singular vector is defined up to sign; fix it so the largest entry is positive
+    return U * np.sign(U[np.abs(U).argmax(0), range(k)])
+
+
+def score_by_field(model, X, y, folds, classes) -> dict:
+    """
+    Macro-F1 over the folds (as everywhere else) plus the F1 of each field separately,
+    computed from the out-of-fold predictions.
+    """
+    f1, sd, _, pred = cv_eval(model, X, y, folds)
+    per = f1_score(y, pred.astype(str), average=None, labels=classes)
+
+    return {"macro_f1": f1, "f1_std": sd, **{shorten(c): v for c, v in zip(classes, per)}}
+
+
 def main() -> None:
     cfg = load("structure")
     cfg.figures.mkdir(parents=True, exist_ok=True)
@@ -320,8 +352,52 @@ def main() -> None:
     res.to_csv(cfg.data / "results_community.csv")
     print("\n" + res.to_string(float_format="{:.3f}".format))
 
+    # 6. Is the hub score special to one field? It is the first singular vector of the
+    # citation matrix and concentrates on the densest block (physics in this sample).
+    M = nx.to_scipy_sparse_array(G, nodelist=nodes, format="csr", dtype=float)
+    seed_rows = pd.Series(np.arange(len(nodes)), index=nodes).reindex(seeds["id"]).to_numpy()
+    gb = HistGradientBoostingClassifier(random_state=cfg.seed)
+    features = [c for c in X if c != "community"]
+    other = [c for c in features if c not in position]
+    spec = {
+        "all 15 features": score_by_field(gb, X[features], y, folds, classes),
+        "all except hub score": score_by_field(gb, X[[c for c in features if c != "hub"]], y, folds, classes),
+        "hub score only": score_by_field(gb, X[["hub"]], y, folds, classes),
+    }
+
+    # 6a. more spectral coordinates: the top k singular vectors instead of the first one
+    for k in cfg.spectral_k:
+        V = pd.DataFrame(hub_vectors(M, k, cfg.seed)[seed_rows], columns=[f"sv{j + 1}" for j in range(k)])
+        spec[f"top {k} singular vectors"] = score_by_field(gb, V, y, folds, classes)
+        spec[f"non-position features + top {k} singular vectors"] = score_by_field(
+            gb, pd.concat([X[other].reset_index(drop=True), V], axis=1), y, folds, classes)
+
+    # 6b. remove the field the hub score concentrates on, recompute it on the remaining
+    # graph, and repeat the with/without-hub comparison on the remaining fields
+    hub75 = seeds.groupby("field")["hub"].quantile(0.75)
+    densest = hub75.idxmax()
+    rest = np.flatnonzero((labels.reindex(nodes) != densest).to_numpy())
+    hub_rest = pd.Series(hub_vectors(M[rest][:, rest], 1, cfg.seed)[:, 0], index=np.array(nodes)[rest]).abs()
+    s2 = seeds[seeds["field"] != densest].reset_index(drop=True)
+    y2 = s2["field"].to_numpy()
+    classes2 = [c for c in classes if c != densest]
+    folds2 = list(StratifiedKFold(cfg.folds, shuffle=True, random_state=cfg.seed).split(s2, y2))
+    X2 = s2[features].assign(hub=s2["id"].map(hub_rest).to_numpy())
+    hub75_rest = X2.groupby(y2)["hub"].quantile(0.75)
+    spec[f"without {shorten(densest)}: all 15 features"] = score_by_field(gb, X2, y2, folds2, classes2)
+    spec[f"without {shorten(densest)}: all except hub score"] = score_by_field(
+        gb, X2[[c for c in features if c != "hub"]], y2, folds2, classes2)
+
+    spec = pd.DataFrame(spec).T.rename_axis("inputs")
+    spec.to_csv(cfg.data / "results_spectral.csv")
+    out["hub_75th_percentile_by_field"] = hub75.to_dict()
+    out["hub_75th_percentile_without_densest_field"] = {"removed": densest, **hub75_rest.to_dict()}
+    print(f"\nhub score concentrates on {shorten(densest)}; with that field removed and the hub score recomputed, "
+          f"it concentrates on {shorten(hub75_rest.idxmax())}")
+    print(spec.to_string(float_format="{:.3f}".format, na_rep="-"))
+
     (cfg.data / "results_structure.json").write_text(json.dumps(out, indent=2))
-    print(f"\nwrote {cfg.data}/results_structure.json, {cfg.data}/results_community.csv, "
+    print(f"\nwrote {cfg.data}/results_structure.json, {cfg.data}/results_community.csv, {cfg.data}/results_spectral.csv, "
           f"{cfg.figures}/community_fields.pdf")
 
 

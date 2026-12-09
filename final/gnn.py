@@ -20,8 +20,8 @@ Writes data/results_gnn_<train_on>.csv. Settings come from the [gnn] table of a
 config file (see config.py).
 
 Usage:
-  uv run python final/gnn.py                      # configs/report.toml
-  uv run python final/gnn.py configs/other.toml
+  uv run python final/gnn.py                      # configs/report.json
+  uv run python final/gnn.py configs/other.json
 """
 
 from __future__ import annotations

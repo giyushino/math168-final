@@ -15,8 +15,8 @@ This module also defines the plot style shared by every figure script.
 Settings come from the [visualize] table of a config file (see config.py).
 
 Usage:
-  uv run python final/visualize.py                      # configs/report.toml
-  uv run python final/visualize.py configs/other.toml
+  uv run python final/visualize.py                      # configs/report.json
+  uv run python final/visualize.py configs/other.json
 """
 
 from __future__ import annotations
@@ -354,8 +354,8 @@ def fig_node_metrics(nodes, fields, colors, out):
     # rarely cited by other sampled papers and their in-degree is ~always 0
     seeds = nodes
     panels = [
-        ("out_degree", "References to papers in sample", True),
-        ("in_degree", "Citations from papers in sample", True),
+        ("out_degree", "References (in sample)", True),
+        ("in_degree", "Citations (in sample)", True),
         ("clustering", "Local clustering coefficient", False),
         ("n_authors", "Authors per paper", True),
     ]

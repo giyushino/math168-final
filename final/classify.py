@@ -18,8 +18,8 @@ Writes:
 Settings come from the [classify] table of a config file (see config.py).
 
 Usage:
-  uv run python final/classify.py                      # configs/report.toml
-  uv run python final/classify.py configs/other.toml
+  uv run python final/classify.py                      # configs/report.json
+  uv run python final/classify.py configs/other.json
 """
 
 from __future__ import annotations
@@ -159,6 +159,28 @@ def fig_confusion(y, pred, classes, title, path):
     save(fig, path)
 
 
+# readable names of the feature columns and feature groups, for figure labels
+FEATURE_NAMES = {
+    "log_cited_by": "Citations received (OpenAlex)",
+    "log_citations_per_year": "Citations per year",
+    "log_n_references": "Reference-list length",
+    "log_in_degree": "In-degree (in sample)",
+    "log_out_degree": "Out-degree (in sample)",
+    "frac_refs_in_sample": "Share of references in sample",
+    "log_avg_neighbor_degree": "Mean neighbor degree",
+    "clustering": "Clustering coefficient",
+    "core_number": "Core number",
+    "pagerank": "PageRank",
+    "hub": "Hub score",
+    "authority": "Authority score",
+    "betweenness": "Betweenness",
+    "log_n_authors": "Authors",
+    "log_n_institutions": "Institutions",
+}
+GROUP_NAMES = {"global": "Global", "sample_degree": "Sample degree", "local": "Local",
+               "position": "Position", "team": "Team"}
+
+
 def fig_importance(imp: pd.DataFrame, path):
     """
     Horizontal bar chart of permutation importances, colored by feature group.
@@ -171,11 +193,11 @@ def fig_importance(imp: pd.DataFrame, path):
     y = np.arange(len(imp))
     ax.barh(y, imp["mean"], xerr=imp["std"], height=0.62,
             color=[colors[group_of[f]] for f in imp.index], error_kw={"ecolor": AXIS, "lw": 0.8})
-    ax.set_yticks(y, imp.index)
+    ax.set_yticks(y, [FEATURE_NAMES.get(f, f) for f in imp.index])
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("Drop in macro-F1 when the feature is shuffled")
-    ax.set_title("Permutation importance (gradient boosting)")
-    legend_below(fig, [Patch(color=colors[g]) for g in groups], [g.replace("_", " ") for g in groups], ncol=5)
+    ax.set_title("Permutation importance")
+    legend_below(fig, [Patch(color=colors[g]) for g in groups], [GROUP_NAMES.get(g, g) for g in groups], ncol=5)
     save(fig, path)
 
 
