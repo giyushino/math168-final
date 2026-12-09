@@ -2,11 +2,14 @@
 
 Math 168 final project (Tyler Do, Andrew Suh, Allan Zhang): can a paper's research
 field be identified from the structure of the citation network? Data from
-[OpenAlex](https://openalex.org); report in `report/report.tex` (PNAS template), compiled to `report/report.pdf`.
+[OpenAlex](https://openalex.org).
+
+- Report (PNAS format): `report/report.pdf`
+- Presentation slides: `slides/slides.pdf`
 
 ## Running
 
-Requires [uv](https://docs.astral.sh/uv/) and, for the report, a LaTeX distribution with `latexmk`.
+Requires [uv](https://docs.astral.sh/uv/).
 Run every command from the repository root, in this order. Each script reads its settings from
 `configs/report.json` (the experiments in the report); pass another config path as the only
 argument to change them, e.g. `uv run python final/classify.py configs/other.json`. The keys are
@@ -34,15 +37,23 @@ uv run python final/gnn.py
 # 6. degree-distribution tails, modularity, community detection
 uv run python final/structure.py
 
-# 7. method-comparison figure, then the report
+# 7. method-comparison figure
 uv run python final/results_figure.py
-(cd report && latexmk -pdf report.tex)
-
-# 8. presentation slides (Beamer, reuses report/figures) -> slides/slides.pdf
-(cd slides && latexmk -pdf slides.tex)
 ```
 
-`data/` is not tracked; steps 3-7 only need the files written by step 1.
+`data/` is not tracked; steps 3-7 only need the files written by step 1. Figures are written to
+`report/figures/`.
+
+## Rebuilding the PDFs
+
+The PDFs above are the compiled deliverables. The LaTeX sources (`report/report.tex`,
+`slides/slides.tex`) may not be included in this repository; if they are, rebuild with a LaTeX
+distribution that provides `latexmk`. The slides reuse the figures in `report/figures/`.
+
+```sh
+(cd report && latexmk -pdf report.tex)
+(cd slides && latexmk -pdf slides.tex)
+```
 
 ## Files
 
@@ -57,4 +68,7 @@ uv run python final/results_figure.py
 | `final/gnn.py` | MLP and GraphSAGE variants on the same folds |
 | `final/structure.py` | power-law tails, modularity of the field partition, community detection |
 | `final/results_figure.py` | summary figure of all methods |
+| `report/figures/` | figures written by steps 2, 6 and 7 |
+| `report/report.pdf` | the report |
+| `slides/slides.pdf` | the presentation slides |
 | `loadin_stats.ipynb` | early exploration of OpenAlex |
