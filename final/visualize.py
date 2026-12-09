@@ -1,6 +1,7 @@
-"""Exploratory figures + per-field network summary for data produced by ingest.py.
+"""
+Exploratory figures + per-field network summary for data produced by ingest.py.
 
-Writes to figures/ (vector PDFs, sized for a PNAS column or page width):
+Writes to the figures directory (vector PDFs, sized for a PNAS column or page width):
   field_counts.pdf       papers per field (seed vs. cited/hydrated)
   citation_mixing.pdf    share of each field's citations that go to each field
   degree_ccdf.pdf        degree distributions of the citation graph, per field
@@ -11,14 +12,15 @@ Writes to figures/ (vector PDFs, sized for a PNAS column or page width):
 
 This module also defines the plot style shared by every figure script.
 
+Settings come from the [visualize] table of a config file (see config.py).
+
 Usage:
-  uv run python final/visualize.py                 # reads data/, writes figures/
-  uv run python final/visualize.py --data data --out figures
+  uv run python final/visualize.py                      # configs/report.toml
+  uv run python final/visualize.py configs/other.toml
 """
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 
 import matplotlib
@@ -28,7 +30,10 @@ import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 import pandas as pd
+from matplotlib import font_manager
 from matplotlib.colors import LinearSegmentedColormap
+
+from config import load as load_config
 
 # ---- style ---------------------------------------------------------------
 # Blue-family palette on a white background. Plots with two or three series use the
@@ -64,14 +69,21 @@ SMALL = 5.5
 FIG_FORMAT = "pdf"
 
 
-# Computer Modern, to match the report text: CMU Serif if installed, else matplotlib's bundled cmr10
-FONT = ["CMU Serif", "cmr10", "serif"]
+# Open Sans, the sans face of the report's captions and headings. It ships with TeX Live, so
+# register that copy if the system has none; otherwise fall back to another sans font.
+for _ttf in Path("/usr/share/texmf-dist/fonts/truetype/ascender/opensans").glob("OpenSans-*.ttf"):
+    font_manager.fontManager.addfont(_ttf)
+FONT = ["Open Sans", "Noto Sans", "DejaVu Sans"]
 
 
 plt.rcParams.update(
     {
         "font.family": FONT,
-        "mathtext.fontset": "cm",
+        # math (axis exponents, symbols in labels) in the same face as the text
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "sans",
+        "mathtext.it": "sans:italic",
+        "mathtext.bf": "sans:bold",
         "axes.formatter.use_mathtext": True,
         "font.size": 6.5,
         "text.color": INK,
@@ -113,13 +125,17 @@ plt.rcParams.update(
 
 
 def save(fig, path) -> None:
-    """Write the figure as a vector file (extension replaced by FIG_FORMAT) and close it."""
+    """
+    Write the figure as a vector file (extension replaced by FIG_FORMAT) and close it.
+    """
     fig.savefig(Path(path).with_suffix("." + FIG_FORMAT))
     plt.close(fig)
 
 
 def legend_below(fig, handles=None, labels=None, ncol=3) -> None:
-    """Frameless legend centered under the axes, as in the reference style."""
+    """
+    Frameless legend centered under the axes, as in the reference style.
+    """
     if handles is None:
         handles, labels = fig.axes[0].get_legend_handles_labels()
 
@@ -131,7 +147,9 @@ LINESTYLES = ["-", "--", "-.", ":", (0, (5, 1)), (0, (3, 1, 1, 1))]
 
 
 def heatmap_axes(fig, ax, im) -> None:
-    """Shared finish for heatmaps: no spines or tick marks, percent colorbar without outline."""
+    """
+    Shared finish for heatmaps: no spines or tick marks, percent colorbar without outline.
+    """
     ax.spines[:].set_visible(False)
     ax.tick_params(length=0)
     cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02, format=lambda x, _: f"{x:.0%}")
@@ -140,7 +158,9 @@ def heatmap_axes(fig, ax, im) -> None:
 
 
 def shorten(name: str) -> str:
-    """Short display name for long OpenAlex field names."""
+    """
+    Short display name for long OpenAlex field names.
+    """
     return {
         "Biochemistry, Genetics and Molecular Biology": "Biochem/Genetics",
         "Business, Management and Accounting": "Business",
@@ -153,7 +173,9 @@ def shorten(name: str) -> str:
 
 # ---- loading -------------------------------------------------------------
 def load(data: Path):
-    """Read the ingest.py tables; returns works, both edge lists, the seed fields and their colors."""
+    """
+    Read the ingest.py tables; returns works, both edge lists, the seed fields and their colors.
+    """
     works = pd.read_parquet(data / "works.parquet")
     cites = pd.read_parquet(data / "citation_edges.parquet")
     coauth = pd.read_parquet(data / "coauthor_edges.parquet")
@@ -174,7 +196,9 @@ def load(data: Path):
 
 
 def build_graphs(works, cites, coauth):
-    """Directed citation graph G (u -> v: u cites v) and weighted co-authorship graph A."""
+    """
+    Directed citation graph G (u -> v: u cites v) and weighted co-authorship graph A.
+    """
     G = nx.DiGraph()
     G.add_nodes_from(works["id"])
     G.add_edges_from(cites[["source", "target"]].itertuples(index=False, name=None))
@@ -186,7 +210,9 @@ def build_graphs(works, cites, coauth):
 
 # ---- figures -------------------------------------------------------------
 def fig_field_counts(works, fields, colors, out):
-    """Stacked bars: number of seed papers and of cited works in each field."""
+    """
+    Stacked bars: number of seed papers and of cited works in each field.
+    """
     order = fields + ["Other"]
     seed = works[works["is_seed"]]["label"].value_counts().reindex(order, fill_value=0)
     cited = works[~works["is_seed"]]["label"].value_counts().reindex(order, fill_value=0)
@@ -208,7 +234,8 @@ def fig_field_counts(works, fields, colors, out):
 
 
 def fig_citation_mixing(works, cites, fields, out):
-    """Mixing matrix: share of each field's citations (rows) going to each field (columns).
+    """
+    Mixing matrix: share of each field's citations (rows) going to each field (columns).
 
     A strong diagonal is homophily / assortative mixing by field (Lec 11 Def. 1.3).
     """
@@ -240,7 +267,8 @@ def fig_citation_mixing(works, cites, fields, out):
 
 
 def fig_degree_ccdf(G, works, fields, colors, out):
-    """In- and out-degree distributions per field as P(k) = fraction of nodes with degree >= k.
+    """
+    In- and out-degree distributions per field as P(k) = fraction of nodes with degree >= k.
 
     This is the cumulative distribution of Lec 12 Def. 2.3; a power-law tail is a straight
     line on these log-log axes.
@@ -305,7 +333,9 @@ def fig_global_degree_ccdf(works, fields, colors, out):
 
 
 def node_table(G, works):
-    """Per-paper degrees, clustering coefficient and author count, for the box plots."""
+    """
+    Per-paper degrees, clustering coefficient and author count, for the box plots.
+    """
     U = G.to_undirected()
     df = works.set_index("id")[["label", "is_seed", "author_ids"]].copy()
     df["in_degree"] = pd.Series(dict(G.in_degree()))
@@ -317,7 +347,9 @@ def node_table(G, works):
 
 
 def fig_node_metrics(nodes, fields, colors, out):
-    """Box plots of four per-paper features, one box per field."""
+    """
+    Box plots of four per-paper features, one box per field.
+    """
     # all papers (seeds + the works they cite): seeds are recent, so they are
     # rarely cited by other sampled papers and their in-degree is ~always 0
     seeds = nodes
@@ -358,7 +390,9 @@ def fig_node_metrics(nodes, fields, colors, out):
 
 
 def fig_network_layout(G, works, fields, colors, out, max_nodes, seed):
-    """Force-directed drawing of the largest component among the highest-degree papers."""
+    """
+    Force-directed drawing of the largest component among the highest-degree papers.
+    """
     U = G.to_undirected()
 
     # the full graph is too large to draw: keep the max_nodes best-connected papers
@@ -395,7 +429,9 @@ def fig_network_layout(G, works, fields, colors, out, max_nodes, seed):
 
 # ---- graph-level summary -------------------------------------------------
 def field_summary(G, A, works, nodes, coauth, fields):
-    """One row of graph-level statistics per field (Table 1 of the report)."""
+    """
+    One row of graph-level statistics per field (Table 1 of the report).
+    """
     lab = works.set_index("id")["label"]
     edges = list(G.edges())
     src = lab.reindex([u for u, _ in edges]).values
@@ -438,36 +474,31 @@ def field_summary(G, A, works, nodes, coauth, fields):
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path, default=Path("data"))
-    p.add_argument("--out", type=Path, default=Path("figures"))
-    p.add_argument("--layout-nodes", type=int, default=3000, help="max nodes in network drawing")
-    p.add_argument("--seed", type=int, default=0)
-    args = p.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
+    cfg = load_config("visualize")
+    cfg.figures.mkdir(parents=True, exist_ok=True)
 
-    works, cites, coauth, fields, colors = load(args.data)
+    works, cites, coauth, fields, colors = load(cfg.data)
     G, A = build_graphs(works, cites, coauth)
     print(f"citation graph: {G.number_of_nodes():,} nodes, {G.number_of_edges():,} edges")
     print(f"coauthor graph: {A.number_of_nodes():,} authors, {A.number_of_edges():,} edges")
 
     nodes = node_table(G, works)
-    nodes.to_parquet(args.data / "node_features.parquet")
+    nodes.to_parquet(cfg.data / "node_features.parquet")
 
-    fig_field_counts(works, fields, colors, args.out)
-    fig_citation_mixing(works, cites, fields, args.out)
-    fig_degree_ccdf(G, works, fields, colors, args.out)
-    fig_global_degree_ccdf(works, fields, colors, args.out)
-    fig_node_metrics(nodes, fields, colors, args.out)
-    fig_network_layout(G, works, fields, colors, args.out, args.layout_nodes, args.seed)
+    fig_field_counts(works, fields, colors, cfg.figures)
+    fig_citation_mixing(works, cites, fields, cfg.figures)
+    fig_degree_ccdf(G, works, fields, colors, cfg.figures)
+    fig_global_degree_ccdf(works, fields, colors, cfg.figures)
+    fig_node_metrics(nodes, fields, colors, cfg.figures)
+    fig_network_layout(G, works, fields, colors, cfg.figures, cfg.layout_nodes, cfg.seed)
 
     summary = field_summary(G, A, works, nodes, coauth, fields)
-    summary.to_csv(args.out / "field_summary.csv")
+    summary.to_csv(cfg.figures / "field_summary.csv")
 
     with pd.option_context("display.width", 250, "display.max_columns", None, "display.float_format", "{:.3f}".format):
         print("\n", summary)
 
-    print(f"\nfigures written to {args.out}/, node features to {args.data}/node_features.parquet")
+    print(f"\nfigures written to {cfg.figures}/, node features to {cfg.data}/node_features.parquet")
 
 
 if __name__ == "__main__":

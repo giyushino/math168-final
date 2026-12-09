@@ -1,21 +1,22 @@
-"""Summary figure comparing every method on the same 5 folds.
+"""
+Summary figure comparing every method on the same 5 folds.
 
-Reads data/results_models.csv (classify.py) and data/results_gnn_seeds.csv (gnn.py
---train-on seeds) and writes <figures>/method_comparison.pdf.
+Reads data/results_models.csv (classify.py) and data/results_gnn_<gnn_train_on>.csv
+(gnn.py) and writes <figures>/method_comparison.pdf. Settings come from the
+[results_figure] table of a config file (see config.py).
 
 Usage:
-  uv run python final/results_figure.py
+  uv run python final/results_figure.py                      # configs/report.toml
+  uv run python final/results_figure.py configs/other.toml
 """
 
 from __future__ import annotations
-
-import argparse
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from matplotlib.patches import Patch
 
+from config import load
 from visualize import AXIS, COL, INK, NAVY, OTHER, SKY, SMALL, legend_below, plt, save
 
 # display names for the method keys used in the results CSVs
@@ -34,15 +35,13 @@ NAMES = {
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path, default=Path("data"))
-    p.add_argument("--figures", type=Path, default=Path("report/figures"))
-    args = p.parse_args()
+    cfg = load("results_figure")
+    cfg.figures.mkdir(parents=True, exist_ok=True)
 
     # one table of every method: feature models + neighbor vote, then the GNN variants
     res = pd.concat([
-        pd.read_csv(args.data / "results_models.csv", index_col="method"),
-        pd.read_csv(args.data / "results_gnn_seeds.csv", index_col="method").drop(columns="train_on"),
+        pd.read_csv(cfg.data / "results_models.csv", index_col="method"),
+        pd.read_csv(cfg.data / f"results_gnn_{cfg.gnn_train_on}.csv", index_col="method").drop(columns="train_on"),
     ])
     res = res.sort_values("macro_f1")
 
@@ -67,8 +66,8 @@ def main() -> None:
     ax.set_title("Macro-F1 by method")
     legend_below(fig, [Patch(color=color["features"]), Patch(color=color["labels"])],
                  ["Network features only", "Also sees neighbors' field labels"], ncol=2)
-    save(fig, args.figures / "method_comparison")
-    print(f"wrote {args.figures}/method_comparison.pdf")
+    save(fig, cfg.figures / "method_comparison")
+    print(f"wrote {cfg.figures}/method_comparison.pdf")
 
 
 if __name__ == "__main__":

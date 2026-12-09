@@ -1,4 +1,5 @@
-"""Per-paper feature table for field classification, built on the combined citation graph.
+"""
+Per-paper feature table for field classification, built on the combined citation graph.
 
 Reads data/works.parquet + data/citation_edges.parquet (from ingest.py) and writes
 data/features.parquet: one row per paper with a `field` label, an `is_seed` flag,
@@ -15,21 +16,23 @@ Notes on the sample:
   - Seeds and hydrated (cited) works have very different degree profiles;
     train/evaluate on seeds only, or at least stratify by `is_seed`.
 
+Settings come from the [features] table of a config file (see config.py).
+
 Usage:
-  uv run python final/features.py
-  uv run python final/features.py --data data --betweenness-k 1000
+  uv run python final/features.py                      # configs/report.toml
+  uv run python final/features.py configs/other.toml
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import time
-from pathlib import Path
 
 import networkx as nx
 import numpy as np
 import pandas as pd
+
+from config import load
 
 FEATURE_GROUPS = {
     # OpenAlex full-record counts: independent of our sampling
@@ -49,7 +52,8 @@ FEATURES = [c for cols in FEATURE_GROUPS.values() for c in cols]
 
 
 def build_graph(works: pd.DataFrame, cites: pd.DataFrame) -> nx.DiGraph:
-    """Directed citation graph: an edge u -> v means paper u cites paper v.
+    """
+    Directed citation graph: an edge u -> v means paper u cites paper v.
 
     In the Math 168 convention (Lec 6, Comment 1.9) this is the entry A_vu = 1, i.e.
     A_ij = 1 when j cites i, so in-degree = row sum = citations received.
@@ -63,7 +67,9 @@ def build_graph(works: pd.DataFrame, cites: pd.DataFrame) -> nx.DiGraph:
 
 
 def graph_features(G: nx.DiGraph, betweenness_k: int, seed: int) -> pd.DataFrame:
-    """Per-node network measures; each one is defined in the lecture cited next to it."""
+    """
+    Per-node network measures; each one is defined in the lecture cited next to it.
+    """
     # clustering, k-core and betweenness ignore edge direction
     U = G.to_undirected()
     t = time.time()
@@ -118,24 +124,20 @@ def graph_features(G: nx.DiGraph, betweenness_k: int, seed: int) -> pd.DataFrame
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path, default=Path("data"))
-    p.add_argument("--betweenness-k", type=int, default=500, help="pivot nodes for approximate betweenness")
-    p.add_argument("--seed", type=int, default=0)
-    args = p.parse_args()
+    cfg = load("features")
 
-    works = pd.read_parquet(args.data / "works.parquet")
-    cites = pd.read_parquet(args.data / "citation_edges.parquet")
+    works = pd.read_parquet(cfg.data / "works.parquet")
+    cites = pd.read_parquet(cfg.data / "citation_edges.parquet")
 
     # year the data was downloaded, used to turn citation counts into citations per year
-    meta_path = args.data / "meta.json"
+    meta_path = cfg.data / "meta.json"
     fetched_year = (
         int(json.loads(meta_path.read_text())["fetched_at"][:4]) if meta_path.exists() else time.localtime().tm_year
     )
 
     G = build_graph(works, cites)
     print(f"citation graph: {G.number_of_nodes():,} nodes, {G.number_of_edges():,} edges")
-    g = graph_features(G, args.betweenness_k, args.seed)
+    g = graph_features(G, cfg.betweenness_k, cfg.seed)
 
     # labels and bookkeeping columns (never used as model inputs)
     w = works.set_index("id")
@@ -170,7 +172,7 @@ def main() -> None:
         print("note: no institution_ids in works.parquet (re-run ingest.py); column left as NaN")
 
     df = df[["field", "subfield", "is_seed", "year", *FEATURES]].reset_index()
-    out = args.data / "features.parquet"
+    out = cfg.data / "features.parquet"
     df.to_parquet(out, index=False)
 
     seeds = df[df["is_seed"]]

@@ -1,0 +1,46 @@
+{
+  "data": "data",
+  "figures": "report/figures",
+  "seed": 0,
+  "folds": 5,
+
+  "ingest": {
+    "fields": [17, 31, 27, 26, 33, 13],
+    "per_field": 1000,
+    "years": "2015-2019",
+    "hydrate": true,
+    "max_refs": 60000,
+    "max_authors": 50,
+    "workers": 4
+  },
+
+  "visualize": {
+    "layout_nodes": 3000
+  },
+
+  "features": {
+    "betweenness_k": 500
+  },
+
+  "classify": {},
+
+  "gnn": {
+    "variants": ["mlp", "sage-degree", "sage-features", "sage-labels"],
+    "train_on": "seeds",
+    "epochs": 500,
+    "patience": 10,
+    "hidden": 128,
+    "dropout": 0.5,
+    "lr": 0.01
+  },
+
+  "structure": {
+    "bfs_sources": 200,
+    "k_min": 10,
+    "spectral_k": [6, 12]
+  },
+
+  "results_figure": {
+    "gnn_train_on": "seeds"
+  }
+}

@@ -1,4 +1,5 @@
-"""Course-style structural analysis of the citation graph (Math 168 lecture measures).
+"""
+Course-style structural analysis of the citation graph (Math 168 lecture measures).
 
 Everything here follows a definition from the Math 168 lecture notes, cited inline:
 
@@ -19,17 +20,17 @@ Writes:
   data/results_structure.json, data/results_community.csv
   <figures>/community_fields.pdf
 
+Settings come from the [structure] table of a config file (see config.py).
+
 Usage:
-  uv run python final/structure.py
-  uv run python final/structure.py --figures report/figures --bfs-sources 300
+  uv run python final/structure.py                      # configs/report.toml
+  uv run python final/structure.py configs/other.toml
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 from collections import Counter
-from pathlib import Path
 
 import networkx as nx
 import numpy as np
@@ -41,13 +42,16 @@ from sklearn.metrics import accuracy_score, adjusted_mutual_info_score, f1_score
 from sklearn.model_selection import StratifiedKFold
 
 from classify import cv_eval
+from config import load
 from features import FEATURE_GROUPS, build_graph
 from visualize import BLUES, COL, INK, SMALL, heatmap_axes, plt, save, shorten
 
 
 # ---- 1. components and small-world effect (Lec 11 Sec. 2.1-2.2) --------------
 def small_world(U: nx.Graph, n_sources: int, seed: int) -> dict:
-    """Giant-component share and mean distance l, estimated by BFS from random sources."""
+    """
+    Giant-component share and mean distance l, estimated by BFS from random sources.
+    """
     giant = U.subgraph(max(nx.connected_components(U), key=len))
     rng = np.random.default_rng(seed)
     sources = rng.choice(np.array(giant.nodes), size=min(n_sources, len(giant)), replace=False)
@@ -71,7 +75,8 @@ def small_world(U: nx.Graph, n_sources: int, seed: int) -> dict:
 
 # ---- 2. power-law tail of the degree distribution (Lec 12 Sec. 2) ------------
 def powerlaw_alpha(k: np.ndarray, k_min: int) -> tuple[float, float, int]:
-    """Approximate discrete MLE  alpha = 1 + N [sum_i ln(k_i / (k_min - 1/2))]^-1.
+    """
+    Approximate discrete MLE  alpha = 1 + N [sum_i ln(k_i / (k_min - 1/2))]^-1.
 
     Sum over the N nodes with k_i >= k_min; the lecture's rule of thumb is k_min >= 6.
     Returns (alpha, standard error (alpha - 1)/sqrt(N), N).
@@ -84,7 +89,8 @@ def powerlaw_alpha(k: np.ndarray, k_min: int) -> tuple[float, float, int]:
 
 # ---- 3. modularity of a given partition (Lec 11 Def. 1.6) --------------------
 def modularity(A: sp.csr_matrix, g: np.ndarray) -> tuple[float, float]:
-    """Q = (1/2m) sum_ij (A_ij - k_i k_j / 2m) delta(g_i, g_j), and its maximum Q_max.
+    """
+    Q = (1/2m) sum_ij (A_ij - k_i k_j / 2m) delta(g_i, g_j), and its maximum Q_max.
 
     Computed per group c as  Q = sum_c [e_cc - a_c^2], where e_cc is the fraction of
     edge ends inside c and a_c the fraction of edge ends attached to c. Q_max is the
@@ -104,7 +110,8 @@ def modularity(A: sp.csr_matrix, g: np.ndarray) -> tuple[float, float]:
 
 # ---- 4. community detection by modularity maximization (Lec 20) --------------
 def spectral_bisection(A: sp.csr_matrix, seed: int = 0) -> np.ndarray:
-    """Two-way split from the leading eigenvector of B = A - k k^T / 2m (Lec 20 Sec. 1.2).
+    """
+    Two-way split from the leading eigenvector of B = A - k k^T / 2m (Lec 20 Sec. 1.2).
 
     B is dense, so we never form it: as in the lecture's aside, the product
     Bx = Ax - (k^T x / 2m) k costs O(n + m) and is all the Lanczos solver needs.
@@ -122,9 +129,11 @@ def spectral_bisection(A: sp.csr_matrix, seed: int = 0) -> np.ndarray:
 
 
 def louvain(U: nx.Graph, seed: int) -> pd.Series:
-    """Greedy modularity maximization (Louvain): the multi-group version of the
+    """
+    Greedy modularity maximization (Louvain): the multi-group version of the
     hill-climbing heuristic of Lec 20 Sec. 1.1. Returns community id per node,
-    numbered from 0 in order of decreasing size."""
+    numbered from 0 in order of decreasing size.
+    """
     comms = sorted(nx.community.louvain_communities(U, seed=seed), key=len, reverse=True)
 
     return pd.Series({n: i for i, c in enumerate(comms) for n in c}, name="community")
@@ -132,7 +141,8 @@ def louvain(U: nx.Graph, seed: int) -> pd.Series:
 
 # ---- 5. communities vs. fields ----------------------------------------------
 def community_vote(seeds, labels, comm, folds, classes):
-    """Predict a held-out seed as the majority field of its detected community.
+    """
+    Predict a held-out seed as the majority field of its detected community.
 
     The analogue of classify.neighbor_vote with "same community" in place of "adjacent":
     labels of the held-out fold are hidden, all other papers' fields are known.
@@ -154,7 +164,9 @@ def community_vote(seeds, labels, comm, folds, classes):
 
 
 def eta_squared(x: np.ndarray, groups: np.ndarray) -> float:
-    """Share of the variance of x explained by group membership (between-group / total)."""
+    """
+    Share of the variance of x explained by group membership (between-group / total).
+    """
     df = pd.DataFrame({"x": x, "g": groups})
     means = df.groupby("g")["x"].transform("mean")
 
@@ -162,7 +174,9 @@ def eta_squared(x: np.ndarray, groups: np.ndarray) -> float:
 
 
 def fig_community_fields(comm, labels, classes, path, top=10):
-    """Heatmap: field composition (columns) of the largest detected communities (rows)."""
+    """
+    Heatmap: field composition (columns) of the largest detected communities (rows).
+    """
     lab = labels.where(labels.isin(classes), "Other")
     tab = pd.crosstab(comm.reindex(lab.index), lab).reindex(columns=[*classes, "Other"], fill_value=0)
     tab = tab.loc[tab.sum(axis=1).sort_values(ascending=False).index[:top]]
@@ -186,26 +200,19 @@ def fig_community_fields(comm, labels, classes, path, top=10):
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path, default=Path("data"))
-    p.add_argument("--figures", type=Path, default=Path("report/figures"))
-    p.add_argument("--folds", type=int, default=5)
-    p.add_argument("--bfs-sources", type=int, default=200, help="random BFS sources for the mean distance")
-    p.add_argument("--k-min", type=int, default=10, help="start of the power-law tail for the MLE")
-    p.add_argument("--seed", type=int, default=0)
-    args = p.parse_args()
-    args.figures.mkdir(parents=True, exist_ok=True)
+    cfg = load("structure")
+    cfg.figures.mkdir(parents=True, exist_ok=True)
 
-    works = pd.read_parquet(args.data / "works.parquet")
-    cites = pd.read_parquet(args.data / "citation_edges.parquet")
-    df = pd.read_parquet(args.data / "features.parquet")
+    works = pd.read_parquet(cfg.data / "works.parquet")
+    cites = pd.read_parquet(cfg.data / "citation_edges.parquet")
+    df = pd.read_parquet(cfg.data / "features.parquet")
     labels = df.set_index("id")["field"]
 
     # same seeds, classes and folds as classify.py / gnn.py, so scores are comparable
     seeds = df[df["is_seed"]].reset_index(drop=True)
     y = seeds["field"].to_numpy()
     classes = sorted(set(y))
-    folds = list(StratifiedKFold(args.folds, shuffle=True, random_state=args.seed).split(seeds, y))
+    folds = list(StratifiedKFold(cfg.folds, shuffle=True, random_state=cfg.seed).split(seeds, y))
 
     # directed: edge u -> v means u cites v
     G = build_graph(works, cites)
@@ -217,7 +224,7 @@ def main() -> None:
     out: dict = {"n": len(nodes), "m": U.number_of_edges()}
 
     # 1. components and small world
-    out["small_world"] = small_world(U, args.bfs_sources, args.seed)
+    out["small_world"] = small_world(U, cfg.bfs_sources, cfg.seed)
     sw = out["small_world"]
     print(f"giant component {sw['giant_fraction']:.1%} of nodes; mean distance {sw['mean_distance']:.2f} "
           f"vs ln(n) = {sw['ln_n']:.2f}; largest distance seen {sw['diameter_lower_bound']}")
@@ -225,10 +232,10 @@ def main() -> None:
     # 2. power-law exponent of the in-degree (citations received within the sample), per field
     in_deg = pd.Series(dict(G.in_degree()))
     out["alpha_in_degree"] = {}
-    print(f"\nin-degree tail exponent (MLE, k_min = {args.k_min}):")
+    print(f"\nin-degree tail exponent (MLE, k_min = {cfg.k_min}):")
 
     for name, ids in [("all papers", labels.index), *((c, labels.index[labels == c]) for c in classes)]:
-        a, se, n_tail = powerlaw_alpha(in_deg.reindex(ids).to_numpy(), args.k_min)
+        a, se, n_tail = powerlaw_alpha(in_deg.reindex(ids).to_numpy(), cfg.k_min)
         out["alpha_in_degree"][name] = {"alpha": a, "se": se, "n_tail": n_tail}
         print(f"  {shorten(name):<18} alpha = {a:.2f} ± {se:.2f}   (N = {n_tail:,})")
 
@@ -245,7 +252,7 @@ def main() -> None:
     print(f"field partition (whole graph, + Other): Q = {Q:.3f}, Q_max = {Q_max:.3f}, Q/Q_max = {Q / Q_max:.3f}")
 
     # 4a. Louvain communities, found without any labels
-    comm = louvain(U, args.seed)
+    comm = louvain(U, cfg.seed)
     Q_louvain, _ = modularity(A, comm.reindex(nodes).to_numpy())
     sizes = comm.value_counts()
     out["isolated_nodes"] = int((np.asarray(A.sum(1)).ravel() == 0).sum())
@@ -258,7 +265,7 @@ def main() -> None:
                       "n_communities_100plus": int((sizes >= 100).sum()), "AMI_with_field": ami, "purity": purity}
     print(f"Louvain: {len(sizes)} communities ({(sizes >= 100).sum()} with >= 100 papers), Q = {Q_louvain:.3f}, "
           f"AMI with field = {ami:.3f}, purity = {purity:.3f}")
-    fig_community_fields(comm, labels, classes, args.figures / "community_fields.pdf")
+    fig_community_fields(comm, labels, classes, cfg.figures / "community_fields.pdf")
 
     # 4b. spectral bisection on the giant component: which fields land on each side?
     giant = max(nx.connected_components(U), key=len)
@@ -304,18 +311,18 @@ def main() -> None:
     }
 
     for name, cols in feature_sets.items():
-        gb = HistGradientBoostingClassifier(random_state=args.seed,
+        gb = HistGradientBoostingClassifier(random_state=cfg.seed,
                                             categorical_features=["community"] if "community" in cols else None)
         f1, sd, acc, _ = cv_eval(gb, X[cols], y, folds)
         rows.append({"method": name, "uses_labels_of_others": False, "macro_f1": f1, "f1_std": sd, "accuracy": acc})
 
     res = pd.DataFrame(rows).set_index("method")
-    res.to_csv(args.data / "results_community.csv")
+    res.to_csv(cfg.data / "results_community.csv")
     print("\n" + res.to_string(float_format="{:.3f}".format))
 
-    (args.data / "results_structure.json").write_text(json.dumps(out, indent=2))
-    print(f"\nwrote {args.data}/results_structure.json, {args.data}/results_community.csv, "
-          f"{args.figures}/community_fields.pdf")
+    (cfg.data / "results_structure.json").write_text(json.dumps(out, indent=2))
+    print(f"\nwrote {cfg.data}/results_structure.json, {cfg.data}/results_community.csv, "
+          f"{cfg.figures}/community_fields.pdf")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
-"""Can a paper's field be predicted from its network features alone?
+"""
+Can a paper's field be predicted from its network features alone?
 
 Reads data/features.parquet (features.py) and data/citation_edges.parquet, and
 evaluates on *seed* papers with stratified k-fold cross-validation (macro-F1):
@@ -14,16 +15,16 @@ Writes:
   data/results_models.csv, data/results_ablation.csv, data/results_importance.csv
   <figures>/confusion_matrix.pdf, <figures>/feature_importance.pdf
 
+Settings come from the [classify] table of a config file (see config.py).
+
 Usage:
-  uv run python final/classify.py
-  uv run python final/classify.py --folds 5 --figures report/figures
+  uv run python final/classify.py                      # configs/report.toml
+  uv run python final/classify.py configs/other.toml
 """
 
 from __future__ import annotations
 
-import argparse
 from collections import Counter
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -41,12 +42,14 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
+from config import load
 from features import FEATURE_GROUPS
 from visualize import AXIS, BLUES, COL, INK, SERIES, SMALL, heatmap_axes, legend_below, plt, save, shorten
 
 
 def scaled(model):
-    """Fill missing values with the median and z-score each feature before the model.
+    """
+    Fill missing values with the median and z-score each feature before the model.
 
     kNN, logistic regression and the SVM depend on feature scale; trees do not.
     """
@@ -54,7 +57,9 @@ def scaled(model):
 
 
 def make_models(seed: int) -> dict:
-    """The feature-based classifiers, with scikit-learn defaults (no tuning)."""
+    """
+    The feature-based classifiers, with scikit-learn defaults (no tuning).
+    """
     return {
         # baseline: guesses a field at random with the training class frequencies
         "chance (stratified)": DummyClassifier(strategy="stratified", random_state=seed),
@@ -66,7 +71,9 @@ def make_models(seed: int) -> dict:
 
 
 def cv_eval(model, X, y, folds):
-    """Mean/std macro-F1 and accuracy over folds, plus out-of-fold predictions."""
+    """
+    Mean/std macro-F1 and accuracy over folds, plus out-of-fold predictions.
+    """
     f1s, accs = [], []
     pred = np.empty(len(y), dtype=object)
 
@@ -84,7 +91,8 @@ def cv_eval(model, X, y, folds):
 
 
 def neighbor_vote(seeds: pd.DataFrame, labels: pd.Series, cites: pd.DataFrame, folds, classes):
-    """Predict each held-out seed as the most common field among its citation neighbors.
+    """
+    Predict each held-out seed as the most common field among its citation neighbors.
 
     Labels of the held-out fold are hidden; every other paper's OpenAlex field is known.
     Neighbors outside the class set count as nothing; with no usable neighbor we fall
@@ -128,7 +136,9 @@ def neighbor_vote(seeds: pd.DataFrame, labels: pd.Series, cites: pd.DataFrame, f
 
 
 def fig_confusion(y, pred, classes, title, path):
-    """Heatmap of the confusion matrix; each row (true field) sums to 100%."""
+    """
+    Heatmap of the confusion matrix; each row (true field) sums to 100%.
+    """
     cm = confusion_matrix(y, pred, labels=classes, normalize="true")
     names = [shorten(c) for c in classes]
     fig, ax = plt.subplots(figsize=(COL, 2.7), layout="constrained")
@@ -150,7 +160,9 @@ def fig_confusion(y, pred, classes, title, path):
 
 
 def fig_importance(imp: pd.DataFrame, path):
-    """Horizontal bar chart of permutation importances, colored by feature group."""
+    """
+    Horizontal bar chart of permutation importances, colored by feature group.
+    """
     group_of = {f: g for g, cols in FEATURE_GROUPS.items() for f in cols}
     groups = list(FEATURE_GROUPS)
     colors = dict(zip(groups, SERIES))
@@ -168,16 +180,11 @@ def fig_importance(imp: pd.DataFrame, path):
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path, default=Path("data"))
-    p.add_argument("--figures", type=Path, default=Path("report/figures"))
-    p.add_argument("--folds", type=int, default=5)
-    p.add_argument("--seed", type=int, default=0)
-    args = p.parse_args()
-    args.figures.mkdir(parents=True, exist_ok=True)
+    cfg = load("classify")
+    cfg.figures.mkdir(parents=True, exist_ok=True)
 
-    df = pd.read_parquet(args.data / "features.parquet")
-    cites = pd.read_parquet(args.data / "citation_edges.parquet")
+    df = pd.read_parquet(cfg.data / "features.parquet")
+    cites = pd.read_parquet(cfg.data / "citation_edges.parquet")
     labels = df.set_index("id")["field"]
 
     # evaluate on seeds only: they are a random sample of their field, cited works are not
@@ -191,13 +198,13 @@ def main() -> None:
 
     # stratified folds keep 1/6 of each fold in every field; gnn.py and structure.py
     # rebuild this exact split from the same seed
-    folds = list(StratifiedKFold(args.folds, shuffle=True, random_state=args.seed).split(X, y))
-    print(f"{len(seeds):,} seed papers, {len(classes)} fields, {len(features)} features, {args.folds}-fold CV\n")
+    folds = list(StratifiedKFold(cfg.folds, shuffle=True, random_state=cfg.seed).split(X, y))
+    print(f"{len(seeds):,} seed papers, {len(classes)} fields, {len(features)} features, {cfg.folds}-fold CV\n")
 
     # 1. models on all features
     rows, preds = [], {}
 
-    for name, model in make_models(args.seed).items():
+    for name, model in make_models(cfg.seed).items():
         f1, sd, acc, preds[name] = cv_eval(model, X, y, folds)
         rows.append({"method": name, "uses_neighbor_labels": False, "macro_f1": f1, "f1_std": sd, "accuracy": acc})
 
@@ -205,13 +212,13 @@ def main() -> None:
     f1, sd, acc, no_info = neighbor_vote(seeds, labels, cites, folds, classes)
     rows.append({"method": "neighbor-label vote", "uses_neighbor_labels": True, "macro_f1": f1, "f1_std": sd, "accuracy": acc})
     res = pd.DataFrame(rows).set_index("method")
-    res.to_csv(args.data / "results_models.csv")
+    res.to_csv(cfg.data / "results_models.csv")
     print(res.to_string(float_format="{:.3f}".format))
     print(f"(neighbor vote: {no_info:.0%} of seeds had no labeled neighbor and got the majority class)\n")
 
-    gb = make_models(args.seed)["gradient boosting"]
+    gb = make_models(cfg.seed)["gradient boosting"]
     fig_confusion(y, preds["gradient boosting"], classes,
-                  "Gradient boosting: true vs. predicted field", args.figures / "confusion_matrix.pdf")
+                  "Gradient boosting: true vs. predicted field", cfg.figures / "confusion_matrix.pdf")
 
     # 2. feature-group ablation: retrain with one group alone, and with one group left out
     rows = [{"features": "all", "macro_f1": res.loc["gradient boosting", "macro_f1"],
@@ -228,7 +235,7 @@ def main() -> None:
         rows.append({"features": f"all minus {g}", "macro_f1": f1, "f1_std": sd})
 
     abl = pd.DataFrame(rows).set_index("features")
-    abl.to_csv(args.data / "results_ablation.csv")
+    abl.to_csv(cfg.data / "results_ablation.csv")
     print("gradient boosting, feature-group ablation:")
     print(abl.to_string(float_format="{:.3f}".format), "\n")
 
@@ -239,16 +246,16 @@ def main() -> None:
     for tr, te in folds:
         m = clone(gb).fit(X.iloc[tr], y[tr])
         r = permutation_importance(m, X.iloc[te], y[te], scoring="f1_macro", n_repeats=5,
-                                   random_state=args.seed)
+                                   random_state=cfg.seed)
         imps.append(r.importances_mean)
 
     imps = np.array(imps)
     imp = pd.DataFrame({"mean": imps.mean(0), "std": imps.std(0)}, index=features)
-    imp.sort_values("mean", ascending=False).to_csv(args.data / "results_importance.csv")
-    fig_importance(imp, args.figures / "feature_importance.pdf")
+    imp.sort_values("mean", ascending=False).to_csv(cfg.data / "results_importance.csv")
+    fig_importance(imp, cfg.figures / "feature_importance.pdf")
     print("permutation importance (drop in macro-F1):")
     print(imp.sort_values("mean", ascending=False).to_string(float_format="{:.3f}".format))
-    print(f"\nresults in {args.data}/results_*.csv, figures in {args.figures}/")
+    print(f"\nresults in {cfg.data}/results_*.csv, figures in {cfg.figures}/")
 
 
 if __name__ == "__main__":

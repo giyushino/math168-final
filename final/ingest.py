@@ -1,4 +1,5 @@
-"""Ingest a labeled citation-author network from OpenAlex.
+"""
+Ingest a labeled citation-author network from OpenAlex.
 
 Pipeline:
   1. For each chosen OpenAlex *field*, draw a random sample of "seed" articles
@@ -11,18 +12,20 @@ Pipeline:
        data/coauthor_edges.parquet  author pairs weighted by # shared papers
        data/meta.json               run parameters
 
+Settings come from the [ingest] table of a config file (see config.py).
+
 Usage:
-  uv run python final/ingest.py                      # 6 default fields, 300 seeds each
-  uv run python final/ingest.py --per-field 1000 --fields 17 26 31
+  uv run python final/ingest.py                      # configs/report.toml
+  uv run python final/ingest.py configs/other.toml
   uv run python final/ingest.py --list-fields        # print OpenAlex field ids
 """
 
 from __future__ import annotations
 
-import argparse
 import itertools
 import json
 import os
+import sys
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -32,9 +35,7 @@ import pandas as pd
 import pyalex
 from pyalex import Fields, Works
 
-# Computer Science, Physics & Astronomy, Medicine, Mathematics,
-# Social Sciences, Biochemistry/Genetics/Molecular Biology
-DEFAULT_FIELDS = [17, 31, 27, 26, 33, 13]
+from config import load
 
 # fields of an OpenAlex work record that we download
 SELECT = [
@@ -52,7 +53,9 @@ BATCH = 100
 
 
 def short(oa_id: str | None) -> str | None:
-    """'https://openalex.org/W123' -> 'W123', 'https://openalex.org/fields/17' -> '17'."""
+    """
+    'https://openalex.org/W123' -> 'W123', 'https://openalex.org/fields/17' -> '17'.
+    """
     if oa_id is None:
         return None
 
@@ -60,7 +63,9 @@ def short(oa_id: str | None) -> str | None:
 
 
 def flatten(work: dict, is_seed: bool) -> dict:
-    """Turn one nested OpenAlex work record into a flat row of works.parquet."""
+    """
+    Turn one nested OpenAlex work record into a flat row of works.parquet.
+    """
     # primary topic -> subfield -> field -> domain is OpenAlex's four-level hierarchy
     topic = work.get("primary_topic") or {}
     sub = topic.get("subfield") or {}
@@ -99,7 +104,9 @@ def flatten(work: dict, is_seed: bool) -> dict:
 
 
 def sample_field(field_id: int, n: int, years: str, seed: int) -> list[dict]:
-    """Random sample of n journal articles of one field with at least 5 references (the seeds)."""
+    """
+    Random sample of n journal articles of one field with at least 5 references (the seeds).
+    """
     query = (
         Works()
         .filter(
@@ -120,14 +127,18 @@ def sample_field(field_id: int, n: int, years: str, seed: int) -> list[dict]:
 
 
 def fetch_batch(ids: list[str]) -> list[dict]:
-    """Download up to BATCH works by id in a single request."""
+    """
+    Download up to BATCH works by id in a single request.
+    """
     page = Works().filter(openalex_id="|".join(ids)).select(SELECT).get(per_page=BATCH)
 
     return [flatten(w, is_seed=False) for w in page]
 
 
 def hydrate(ids: list[str], workers: int) -> list[dict]:
-    """Download the cited works in parallel batches."""
+    """
+    Download the cited works in parallel batches.
+    """
     batches = [ids[i : i + BATCH] for i in range(0, len(ids), BATCH)]
     out: list[dict] = []
     t0 = time.time()
@@ -143,7 +154,9 @@ def hydrate(ids: list[str], workers: int) -> list[dict]:
 
 
 def citation_edges(works: pd.DataFrame) -> pd.DataFrame:
-    """Edges source -> target (source cites target) with both endpoints in the node set."""
+    """
+    Edges source -> target (source cites target) with both endpoints in the node set.
+    """
     nodes = set(works["id"])
     rows = [
         (src, dst)
@@ -156,7 +169,8 @@ def citation_edges(works: pd.DataFrame) -> pd.DataFrame:
 
 
 def coauthor_edges(works: pd.DataFrame, max_authors: int) -> pd.DataFrame:
-    """Co-authorship edges: one per pair of authors, weighted by their number of joint papers.
+    """
+    Co-authorship edges: one per pair of authors, weighted by their number of joint papers.
 
     This is the one-mode projection of the bipartite paper-author network onto authors.
     """
@@ -177,37 +191,26 @@ def coauthor_edges(works: pd.DataFrame, max_authors: int) -> pd.DataFrame:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--fields", type=int, nargs="+", default=DEFAULT_FIELDS, help="OpenAlex field ids")
-    p.add_argument("--per-field", type=int, default=300, help="seed papers per field (max 10000)")
-    p.add_argument("--years", default="2015-2019", help="publication_year filter, e.g. 2018 or 2015-2019")
-    p.add_argument("--seed", type=int, default=0, help="random seed for OpenAlex sampling")
-    p.add_argument("--no-hydrate", action="store_true", help="skip fetching cited works")
-    p.add_argument("--max-refs", type=int, default=None, help="cap on # cited works to hydrate")
-    p.add_argument("--max-authors", type=int, default=50, help="skip papers with more authors for coauthor edges")
-    p.add_argument("--workers", type=int, default=4, help="parallel requests while hydrating")
-    p.add_argument("--out", type=Path, default=Path("data"))
-    p.add_argument("--list-fields", action="store_true")
-    args = p.parse_args()
-
     pyalex.config.max_retries = 5
     pyalex.config.retry_backoff_factor = 0.5
     pyalex.config.email = os.environ.get("OPENALEX_EMAIL")
     pyalex.config.api_key = os.environ.get("OPENALEX_API_KEY")
 
-    if args.list_fields:
+    if "--list-fields" in sys.argv[1:]:
         for f in sorted(Fields().get(per_page=50), key=lambda f: int(short(f["id"]))):
             print(f"{short(f['id']):>3}  {f['display_name']}")
 
         return
 
-    args.out.mkdir(parents=True, exist_ok=True)
+    cfg = load("ingest")
+    max_refs = cfg.get("max_refs")
+    cfg.data.mkdir(parents=True, exist_ok=True)
 
     # step 1: seeds
     seeds: list[dict] = []
 
-    for fid in args.fields:
-        rows = sample_field(fid, args.per_field, args.years, args.seed)
+    for fid in cfg.fields:
+        rows = sample_field(fid, cfg.per_field, cfg.years, cfg.seed)
         label = rows[0]["field"] if rows else "?"
         print(f"field {fid:>2} ({label}): {len(rows)} seed papers")
         seeds.extend(rows)
@@ -215,13 +218,13 @@ def main() -> None:
     works = pd.DataFrame(seeds).drop_duplicates("id")
 
     # step 2: add the works the seeds cite (one hop)
-    if not args.no_hydrate:
+    if cfg.hydrate:
         known = set(works["id"])
 
-        # most-cited-by-seeds first, so a --max-refs cap keeps the best-connected nodes.
+        # most-cited-by-seeds first, so a max_refs cap keeps the best-connected nodes.
         # The cap is split evenly across fields: a single global ranking lets fields whose
         # papers share many references (e.g. math) take the whole budget.
-        per_field = None if args.max_refs is None else args.max_refs // works["field_id"].nunique()
+        per_field = None if max_refs is None else max_refs // works["field_id"].nunique()
         ref_ids: list[str] = []
 
         for _, grp in works.groupby("field_id"):
@@ -230,23 +233,27 @@ def main() -> None:
 
         ref_ids = list(dict.fromkeys(ref_ids))
         print(f"hydrating {len(ref_ids)} cited works ({len(ref_ids) // BATCH + 1} requests)")
-        refs = pd.DataFrame(hydrate(ref_ids, args.workers))
+        refs = pd.DataFrame(hydrate(ref_ids, cfg.workers))
 
         if not refs.empty:
             works = pd.concat([works, refs], ignore_index=True).drop_duplicates("id")
 
     # step 3: edge lists and output tables
     cites = citation_edges(works)
-    coauth = coauthor_edges(works, args.max_authors)
+    coauth = coauthor_edges(works, cfg.max_authors)
 
-    works.to_parquet(args.out / "works.parquet", index=False)
-    cites.to_parquet(args.out / "citation_edges.parquet", index=False)
-    coauth.to_parquet(args.out / "coauthor_edges.parquet", index=False)
-    meta = vars(args) | {"out": str(args.out), "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    (args.out / "meta.json").write_text(json.dumps(meta, indent=2))
+    out = cfg.data
+    works.to_parquet(out / "works.parquet", index=False)
+    cites.to_parquet(out / "citation_edges.parquet", index=False)
+    coauth.to_parquet(out / "coauthor_edges.parquet", index=False)
+
+    # the settings of this run, for features.py (download date) and for the record
+    meta = {k: str(v) if isinstance(v, Path) else v for k, v in cfg.items()}
+    meta |= {"config": str(cfg.path), "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    (out / "meta.json").write_text(json.dumps(meta, indent=2))
 
     print(
-        f"\nwrote {args.out}/: {len(works)} works ({works['is_seed'].sum()} seeds), "
+        f"\nwrote {out}/: {len(works)} works ({works['is_seed'].sum()} seeds), "
         f"{len(cites)} citation edges, {len(coauth)} coauthor edges"
     )
 
