@@ -7,17 +7,20 @@ field be identified from the structure of the citation network? Data from
 ## Running
 
 Requires [uv](https://docs.astral.sh/uv/) and, for the report, a LaTeX distribution with `latexmk`.
-Run every command from the repository root, in this order:
+Run every command from the repository root, in this order. Each script reads its settings from
+`configs/report.json` (the experiments in the report); pass another config path as the only
+argument to change them, e.g. `uv run python final/classify.py configs/other.json`. The keys are
+documented in `final/config.py`.
 
 ```sh
 uv sync
 
 # 1. download seeds + the works they cite from OpenAlex into data/ (needs network access;
 #    optionally set OPENALEX_EMAIL / OPENALEX_API_KEY)
-uv run python final/ingest.py --per-field 1000 --max-refs 60000
+uv run python final/ingest.py
 
 # 2. exploratory figures and the per-field summary table
-uv run python final/visualize.py --out report/figures
+uv run python final/visualize.py
 
 # 3. the 15 per-paper network features -> data/features.parquet
 uv run python final/features.py
@@ -26,7 +29,7 @@ uv run python final/features.py
 uv run python final/classify.py
 
 # 5. MLP and GraphSAGE variants (GPU optional)
-uv run python final/gnn.py --train-on seeds
+uv run python final/gnn.py
 
 # 6. degree-distribution tails, modularity, community detection
 uv run python final/structure.py
@@ -34,6 +37,9 @@ uv run python final/structure.py
 # 7. method-comparison figure, then the report
 uv run python final/results_figure.py
 (cd report && latexmk -pdf report.tex)
+
+# 8. presentation slides (Beamer, reuses report/figures) -> slides/slides.pdf
+(cd slides && latexmk -pdf slides.tex)
 ```
 
 `data/` is not tracked; steps 3-7 only need the files written by step 1.
@@ -42,6 +48,8 @@ uv run python final/results_figure.py
 
 | File | Purpose |
 |---|---|
+| `configs/report.json` | settings of every experiment in the report |
+| `final/config.py` | reads a config file; documents every key |
 | `final/ingest.py` | sample seed papers per field and the works they cite |
 | `final/visualize.py` | exploratory figures, per-field summary |
 | `final/features.py` | per-paper features (degree, clustering, k-core, PageRank, hubs/authorities, betweenness, team size) |
