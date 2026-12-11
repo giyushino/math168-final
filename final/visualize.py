@@ -261,7 +261,7 @@ def fig_citation_mixing(works, cites, fields, out):
     ax.grid(False)
     ax.set_xlabel("Cited paper's field")
     ax.set_ylabel("Citing paper's field")
-    ax.set_title("Where each field's citations go")
+    ax.set_title("Citation mixing matrix by field")
     heatmap_axes(fig, ax, im)
     save(fig, out / "citation_mixing")
 
