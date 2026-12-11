@@ -235,6 +235,7 @@ report/*.fls
 report/*.log
 report/*.out
 report/build/
+slides/build/
 
 # scratch files not part of the submission
 report/template.*
