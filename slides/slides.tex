@@ -1,0 +1,457 @@
+% Presentation slides for the Math 168 final project, based on report/report.tex.
+% Build from this directory: latexmk -pdf slides.tex
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+
+% ---------- look ----------
+\definecolor{navy}{HTML}{1F3A5F}
+\definecolor{accent}{HTML}{2A7FB8}
+\definecolor{soft}{HTML}{EAF1F7}
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{frametitle}{fg=navy}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{alerted text}{fg=accent}
+\setbeamercolor{block title}{fg=white,bg=navy}
+\setbeamercolor{block body}{bg=soft}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamerfont{title}{series=\bfseries,size=\LARGE}
+\setbeamerfont{caption}{size=\scriptsize}
+\setbeamertemplate{caption}{\raggedright\insertcaption\par}
+\setbeamertemplate{itemize items}[circle]
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+\setbeamertemplate{frametitle}{\vspace{3mm}\insertframetitle\par\vspace{-1mm}{\color{accent}\rule{22mm}{1.2pt}}}
+\setbeamertemplate{footline}{%
+  \hspace{9mm}{\color{gray}\tiny Do, Suh, Zhang \quad \insertsection}%
+  \hfill{\color{gray}\tiny\insertframenumber\,/\,\inserttotalframenumber}\hspace{9mm}\vspace{3mm}}
+
+% Section divider: \divider{Title}{Speaker}
+\newcommand{\divider}[2]{%
+  \section{#1}
+  \begin{frame}[plain]
+    \vfill
+    {\color{navy}\LARGE\bfseries #1}\par\medskip
+    {\color{accent}\rule{22mm}{1.2pt}}\par\medskip
+    {\color{gray}#2}
+    \vfill
+  \end{frame}}
+
+\newcommand{\figcap}[1]{\par\smallskip{\scriptsize\raggedright #1\par}}
+
+\title{Identifying research fields from citation-network structure}
+\author{Tyler Do \and Andrew Suh \and Allan Zhang}
+\institute{Math 168: Introduction to Networks, Fall 2026, UCLA}
+\date{}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \vfill
+  {\usebeamerfont{title}\color{navy}\inserttitle\par}\medskip
+  {\large\color{accent}\insertsubtitle\par}\medskip
+  {\color{accent}\rule{22mm}{1.2pt}}\par\bigskip
+  {\large Tyler Do \quad Andrew Suh \quad Allan Zhang\par}\medskip
+  {\small\color{gray}\insertinstitute\par}
+  \vfill
+\end{frame}
+
+% =====================================================================
+% PART 1
+% =====================================================================
+\divider{Introduction and data}{Andrew Suh}
+
+\begin{frame}{Motivation}
+  \begin{itemize}\setlength{\itemsep}{3mm}
+    \item Identifying a paper’s discipline can be important because it helps guide researchers towards relevant works and can also reveal connections between research fields
+    \item Scientific fields differ in how researchers work together and build on previous studies, raising the question of whether these differences appear in their citation networks.
+    \item We ask whether these differences are strong enough to identify a paper's field from its network properties alone, and which properties matter.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Research questions}
+  \begin{description}[Q3]\setlength{\itemsep}{4mm}
+    \item[Q1] Given only structural features of a paper (degree, clustering, centralities,
+      team size), how accurately can its field be predicted?
+    \item[Q2] Which features help identify a paper’s field, and do they describe its nearby connections or where it sits in the larger network?
+    \item[Q3] How much additional accuracy comes from knowing the fields of a paper's neighbors, that is, from homophily?
+  \end{description}
+\end{frame}
+
+\begin{frame}{Data}
+  OpenAlex: an open index of 250M+ works, each with references, authors and a field label (26 fields).
+  \begin{enumerate}
+    \item Seeds: 1,000 random articles (2015--2019, $\geq 5$ references) from each of six fields.
+    \item Add the works the seeds cite.
+    \item Keep citations with both endpoints in the sample.
+  \end{enumerate}
+  \medskip
+  \begin{itemize}
+    \item Graph: $n = 64{,}727$ papers, $264{,}001$ citations; 95.5\% in one component.
+    \item Classification is evaluated on the 6,000 seeds.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Features by Field}
+  \centering
+  \includegraphics[width=\textwidth]{node_metrics.pdf}
+  \medskip
+  \begin{itemize}
+    \item The interquartile ranges of different fields overlap for every feature, so no
+      single feature separates the fields.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Homophily and modularity}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \[ Q = \frac{1}{2m}\sum_{i,j}\Bigl(W_{ij} - \frac{k_i k_j}{2m}\Bigr)\,\delta_{g_i g_j} \]
+      \begin{itemize}\setlength{\itemsep}{1.5mm}
+        \item 91\% of edges join two papers of the same field, against 19\% expected in the
+          configuration model.
+        \item $Q = 0.72$ and $Q_{\max} = 0.81$, so $Q / Q_{\max} = 0.89$.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{citation_mixing_fixed.pdf}
+      \figcap{Mixing matrix of the citation graph. Each row gives the share of a field's
+      citations that go to each field.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+% PART 2
+% =====================================================================
+\divider{Classification methods and results}{Allan Zhang}
+
+\begin{frame}{Node features}
+  \small
+  \begin{tabular}{@{}lp{0.62\textwidth}l@{}}
+    \toprule
+    Group & Features & Reference \\
+    \midrule
+    Global & citations, citations per year, reference-list length (OpenAlex) & \\
+    Sample degree & $k^{\mathrm{in}}$, $k^{\mathrm{out}}$, share of references in sample, mean neighbor degree & Lecture 6 \\
+    Local structure & clustering coefficient $C_i = 2T_i / k_i(k_i-1)$, core number & Lectures 8--9 \\
+    Position & PageRank, hub score, authority score, betweenness & Lectures 7--8 \\
+    Team & number of authors, number of institutions & \\
+    \bottomrule
+  \end{tabular}
+  \medskip
+  \begin{itemize}
+    \item We compute 15 features per paper (no feature uses the field label of another paper)
+    \item Eigenvector centrality is zero on almost all of a citation graph, which is nearly
+      acyclic, so we use PageRank and hubs and authorities (Lecture 7).
+    \item The hub and authority scores satisfy $\mathbf{x} = \alpha A\mathbf{y}$ and
+      $\mathbf{y} = \beta A^{T}\mathbf{x}$, so the hub vector $\mathbf{y}$ is the leading
+      eigenvector of $A^{T}A$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Classifiers and evaluation}
+  \small
+  \begin{tabular}{@{}p{0.27\textwidth}p{0.66\textwidth}@{}}
+    \toprule
+    Method & Information used \\
+    \midrule
+    Feature-based models & $k$NN, logistic regression, SVM, gradient boosting and an MLP on the 15 features of the paper itself \\
+    Neighbor-label vote & the most common field among the paper's labeled neighbors \\
+    GraphSAGE & a two-layer graph neural network that averages features over neighbors, with or without their field labels as input \\
+    \bottomrule
+  \end{tabular}
+  \[ \mathbf{h}_v^{(\ell+1)} = \sigma\Bigl(\Theta_1^{(\ell)}\mathbf{h}_v^{(\ell)} +
+     \Theta_2^{(\ell)}\,\frac{1}{k_v}\sum_{u\in N(v)}\mathbf{h}_u^{(\ell)}\Bigr)
+     \qquad\text{(GraphSAGE layer)} \]
+  \vspace{-2mm}
+  \begin{itemize}
+    \item We use stratified 5-fold cross-validation on the 6,000 seeds, with the same folds
+      for every method. The labels of held-out seeds are hidden.
+    \item We report macro-F1, the mean over the six fields of $2P_cR_c/(P_c+R_c)$. A
+      stratified random guess scores 0.15 on our folds.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Classification results}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{method_comparison.pdf}
+      \figcap{Macro-F1 of every method on the same 5 folds (error bars show the standard
+      deviation across folds). Navy bars use only network features; light-blue bars also
+      use the field labels of a paper's neighbors.}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{itemize}\setlength{\itemsep}{3mm}\small
+        \item With the 15 features alone, gradient boosting reaches 0.50, about three times
+          chance.
+        \item GraphSAGE, which also averages the features of neighboring papers, reaches
+          0.58 without any labels.
+        \item The neighbor-label vote reaches 0.73.
+        \item GraphSAGE with neighbor labels gives the best result, 0.78, which is 0.05
+          above the vote.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Confusion matrix}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \centering
+      \includegraphics[height=0.62\textheight]{confusion_matrix.pdf}
+      \figcap{Row-normalized confusion matrix of gradient boosting on the 15 features
+      (out-of-fold predictions).}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \vspace{6mm}
+      \begin{itemize}\setlength{\itemsep}{3mm}
+        \item 22\% of Biochemistry/Genetics papers are predicted as Medicine.
+        \item 20\% of Computer Science papers are predicted as Mathematics.
+        \item These are the same pairs of fields that cite each other most in the mixing
+          matrix.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+% PART 3
+% =====================================================================
+\divider{Feature analysis and Community Detection}{Tyler Do}
+ 
+\begin{frame}{Feature ablation and importance}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \centering
+      \includegraphics[height=0.55\textheight]{feature_importance.pdf}
+      \figcap{Permutation importance for gradient boosting, measured as the mean drop in
+      held-out macro-F1 when a feature is shuffled.}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \small
+      \begin{tabular}{@{}lrr@{}}
+        \toprule
+        Feature group & Only & All but \\
+        \midrule
+        Global & 0.22 & 0.50 \\
+        Sample degree & 0.30 & 0.48 \\
+        Local (clustering, $k$-core) & 0.26 & 0.49 \\
+        Position & 0.33 & 0.41 \\
+        Team & 0.31 & 0.44 \\
+        \midrule
+        All 15 features & \multicolumn{2}{c}{0.50} \\
+        \bottomrule
+      \end{tabular}
+      \par\smallskip{\scriptsize Macro-F1 of gradient boosting, 5-fold cross-validation.}
+      \begin{itemize}\footnotesize
+        \item Removing the local-structure features costs 0.01, while removing the
+          position features costs 0.09.
+        \item The hub score is the most important single feature.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Spectral interpretation of the hub score}
+  \begin{itemize}\setlength{\itemsep}{2.5mm}
+    \item The hub vector $\mathbf{y}$ is the leading eigenvector of $A^{T}A$ (Lecture 7),
+      and $(A^{T}A)_{ij}$ counts the papers cited by both $i$ and $j$.
+    \item By homophily, $A^{T}A$ is close to block-diagonal, with one block per field.
+    \item For a matrix of weakly coupled blocks, the Perron vector concentrates on the block
+      with the largest leading eigenvalue (Lecture 6, Theorem 1.4; Lecture 21).
+    \item In our sample that block is Physics, the largest and densest field. The
+      75th-percentile hub score is $4.5\times10^{-6}$ for Physics seeds and at most
+      $10^{-7}$ for every other field.
+    \item The hub score therefore measures distance from the Physics cluster. It acts as a
+      soft community label rather than a description of a paper's local structure.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Hub score with Physics removed}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \small
+      \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        Inputs & Macro & Phys. & CS \\
+        \midrule
+        All 15 features & 0.50 & 0.60 & 0.39 \\
+        All except hub score & 0.42 & 0.36 & 0.31 \\
+        Top 6 singular vectors & 0.55 & 0.71 & 0.60 \\
+        Top 12 singular vectors & 0.60 & 0.74 & 0.62 \\
+        \midrule
+        \multicolumn{4}{@{}l}{\emph{Physics papers removed}} \\
+        All 15 features & 0.54 & -- & 0.53 \\
+        All except hub score & 0.48 & -- & 0.35 \\
+        \bottomrule
+      \end{tabular}
+      \par\smallskip{\scriptsize F1 of gradient boosting, 5-fold cross-validation. The last
+      two rows classify five fields and are not comparable to the rows above.}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{itemize}\setlength{\itemsep}{2.5mm}\small
+        \item Removing the hub score lowers the F1 of Physics from 0.60 to 0.36. No other
+          field loses more than 0.09.
+        \item When all Physics papers are removed and the hub vector is recomputed, it
+          concentrates on Computer Science, the densest remaining field.
+        \item The hub vector is the first right singular vector of $A$. Using the 12 leading
+          singular vectors as features gives 0.60, more than all 15 original features.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+
+\begin{frame}{Community detection}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \centering
+      \includegraphics[height=0.63\textheight]{community_fields.pdf}
+      \figcap{Field composition of the ten largest communities found by the Louvain
+      algorithm, which uses no field labels.}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \small
+      We look for the partition that maximizes $Q$ (Lecture 20), using the greedy Louvain
+      algorithm.
+      \begin{itemize}\setlength{\itemsep}{2mm}
+        \item Louvain finds 259 communities with $Q = 0.89$, compared with $Q = 0.66$ for
+          the field partition on the same graph.
+        \item 82\% of papers belong to a community in which their field is the most common.
+        \item Each field is spread over many communities, so the communities behave like
+          subfields.
+        \item Community membership accounts for 89\% of the variance of the log hub score.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Community index as a feature}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \small
+      \begin{tabular}{@{}lr@{}}
+        \toprule
+        Inputs to gradient boosting & Macro-F1 \\
+        \midrule
+        All 15 features & 0.50 \\
+        All except position features & 0.41 \\
+        Community index only & 0.67 \\
+        Community index instead of position features & 0.68 \\
+        All 15 features and community index & 0.68 \\
+        \midrule
+        Community-label vote (no learned model) & 0.66 \\
+        \bottomrule
+      \end{tabular}
+      \par\smallskip{\scriptsize Same 5 folds. The community index is computed from the
+      graph alone.}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \begin{itemize}\setlength{\itemsep}{3mm}\small
+        \item The community index alone scores higher than all 15 structural features
+          together.
+        \item Adding the position features to the community index does not change the score.
+        \item Communities capture most, but not all, of what a paper's immediate neighbors
+          reveal (0.73).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\divider{Final Remarks}{Andrew Suh}
+
+\begin{frame}{Assumptions and limitations}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{navy}Assumptions}
+      \begin{itemize}\small\setlength{\itemsep}{2mm}
+        \item OpenAlex field labels are correct.
+        \item Random seeds represent their fields.
+        \item Configuration model as the null model.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{navy}Limitations}
+      \begin{itemize}\small\setlength{\itemsep}{2mm}
+        \item Only 6 of 26 fields, one sample.
+        \item OpenAlex labels also use citations.
+        \item No tuning; betweenness approximated.
+        \item $k_{\min}$ chosen by inspection.
+        \item Next: subfields, more fields, other datasets.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Future work}
+  \begin{itemize}\setlength{\itemsep}{2mm}
+    \item Compare subfields, such as algebra and number theory within mathematics.
+    \item Include more fields and examine different features.
+    \item Repeat the sampling to check how much results change.
+    \item Study other datasets of papers.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Conclusion}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \begin{itemize}\setlength{\itemsep}{2mm}\small
+        \item Best model: macro-F1 0.78 vs.\ 0.15 random chance.
+        \item Mostly homophily: neighbor vote alone gets 0.73.
+        \item Own features: 0.50; team size and hub score matter most.
+        \item Unlabeled communities reach 0.68: field is set by location, not local shape.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}lr@{}}
+        \toprule
+        Information used & Macro-F1 \\
+        \midrule
+        None (chance) & 0.15 \\
+        15 structural features & 0.50 \\
+        Features of neighbors (GraphSAGE) & 0.58 \\
+        Community index (no labels) & 0.68 \\
+        Neighbor-label vote & 0.73 \\
+        GraphSAGE with neighbor labels & 0.78 \\
+        \bottomrule
+      \end{tabular}
+      \par\medskip{\scriptsize Scope: six fields, one sampled network.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{References}
+  \footnotesize
+  \begin{itemize}\setlength{\itemsep}{1mm}
+    \item J. Priem, H. Piwowar, R. Orr. OpenAlex: a fully-open index of scholarly works,
+      authors, venues, institutions, and concepts. arXiv:2205.01833 (2022).
+    \item M. E. J. Newman. The structure of scientific collaboration networks.
+      \emph{PNAS} 98, 404--409 (2001).
+    \item M. E. J. Newman. Mixing patterns in networks. \emph{Phys. Rev. E} 67, 026126 (2003).
+    \item M. E. J. Newman. \emph{Networks}, 2nd ed. Oxford University Press (2018).
+    \item J. M. Kleinberg. Authoritative sources in a hyperlinked environment.
+      \emph{J. ACM} 46, 604--632 (1999).
+    \item V. D. Blondel et al. Fast unfolding of communities in large networks.
+      \emph{J. Stat. Mech.} P10008 (2008).
+    \item W. L. Hamilton, R. Ying, J. Leskovec. Inductive representation learning on large
+      graphs. \emph{NeurIPS} (2017).
+    \item D. Hoare. Math 168: Introduction to Networks. Lecture notes, UCLA, Fall 2026.
+      ``Lecture $n$'' on these slides refers to these notes.
+  \end{itemize}
+  \medskip
+  {\small All figures are our own and were produced by the code at
+  \texttt{github.com/giyushino/math168-final}. The full bibliography is in the report.}
+\end{frame}
+
+\end{document}
+
