@@ -1,0 +1,408 @@
+\documentclass[9pt,twocolumn,twoside]{pnas-new}
+% Math 168 final project report, written with the PNAS template.
+% Compile from this directory:  latexmk -pdf report.tex
+% Needs the PNAS class files next to this file (pnas-new.cls, pnasresearcharticle.sty,
+% pnas-new.bst and the files they load), as provided with the Overleaf PNAS template.
+% Figures are produced by the scripts in final/ (see README.md).
+
+\articletype{MATH 168 FINAL PROJECT}
+
+\templatetype{pnasresearcharticle}
+
+% Typography of the published PNAS layout: Garamond text with matching math, Open Sans
+% for headings, captions and the significance box (the template default is Latin Modern).
+\usepackage[T1]{fontenc}
+\usepackage[lining,semibold]{ebgaramond}
+\usepackage[cmintegrals,cmbraces]{newtxmath}
+\usepackage{ebgaramond-maths}
+\usepackage[defaultsans,scale=0.86]{opensans}
+\renewcommand{\ttdefault}{lmtt}
+
+\makeatletter
+% title in the sans face (the class hard-codes Latin Modern Sans)
+\renewcommand{\titlefont}{\sffamily\bfseries\fontsize{15}{20}\selectfont}
+% no margin line numbers: they are for manuscripts under review
+\fancypagestyle{firststyle}{\fancyhead{}}
+\fancyhead{}
+% footer: course and page number instead of the template's placeholder volume/issue
+\fancypagestyle{firststyle}{%
+  \fancyfoot[L]{\footerfont\textbf{Math 168}\hspace{7pt}Fall 2026\hspace{7pt}Final project report}}
+\fancyfoot[LO]{\footerfont\textbf{Math 168}\hspace{7pt}Fall 2026\hspace{7pt}Final project report}
+\fancyfoot[RE]{\footerfont Do, Suh, and Zhang}
+\makeatother
+
+% let several floats share a page with text, so figures stay near where they are cited
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{5}
+
+% tighter lists
+\setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
+
+% run-in heading; a paragraph that opens with one is a new (sub)section, so it is not indented
+% and gets a little space above (except inside lists)
+\makeatletter
+\newcommand{\parhead}[1]{\ifvmode\ifnum\@listdepth=0 \addvspace{4pt plus 1pt}\fi\noindent\fi{\sffamily\bfseries\fontsize{8}{10}\selectfont #1}}
+\makeatother
+
+\begin{document}
+
+\title{Identifying the research field pertaining to a paper based on citation network structure}
+
+\author[a]{Tyler Do}
+\author[a]{Andrew Suh}
+\author[a]{Allan Zhang}
+
+\affil[a]{Department of Mathematics, University of California, Los Angeles, CA 90095}
+
+\leadauthor{Do}
+
+\significancestatement{Identifying a paper’s discipline can be important because it helps guide researchers towards relevant works and can also reveal connections between research fields. Our findings show that disciplinary identity is reflected primarily in which research community a paper connects to, providing insight into how science is organized and how citation networks could support the classification of research.}
+
+\authorcontributions{T.D. collected preliminary data, produced exploratory figures, gathered references, and proofread the paper; A.S. ran the preliminary classification experiments and developed the analysis workflow; A.Z. set up the repository and environment, helped with data analysis, and prepared the paper. All authors analyzed the results and wrote the paper.}
+\authordeclaration{The authors declare no competing interest.}
+
+\keywords{citation networks $|$ homophily $|$ modularity $|$ community detection $|$ centrality}
+
+\begin{abstract}
+We study whether a scientific paper's field can be identified from its node position and structure in the citation network. We sample 6,000 papers published 2015--2019 from OpenAlex across six fields. Adding the papers they reference gives a citation network of 64,727 papers and 264,001 citations. Citations are strongly assortative by field: the field partition has a modularity of $Q = 0.72$. We compute 15 features for each paper (degree, clustering, $k$-core, PageRank, betweenness, etc.), none of which use a neighbor's field label, and use them to train several classification models. With just these features, gradient boosting reaches a macro-F1 score of $0.50$. The GraphSAGE network, which uses neighbor features in addition to the node itself, reaches $0.58$. Neighbor-label voting (kNN on the network structure) reaches a macro-F1 score of $0.73$, and GraphSAGE with neighbor labels reaches $0.78$. Local structure features like clustering and $k$-core contribute little to performance. Meanwhile, the hub score is the most informative feature, as it encodes proximity to a dense physics cluster in our dataset. Notably, this is not specific to physics; with physics removed, the hub score concentrates on computer science instead, and replacing it with the 12 leading singular vectors of the citation matrix raises macro-F1 score to $0.60$. Communities found by modularity maximization, without any labels, do better still ($0.68$). A paper's field is therefore identifiable mainly by its location in the network rather than the shape of its neighborhood.
+\end{abstract}
+
+\dates{This manuscript was compiled on \today}
+\doi{Math 168: Introduction to Networks, Fall 2026}
+
+\maketitle
+\thispagestyle{firststyle}
+\ifthenelse{\boolean{shortarticle}}{\ifthenelse{\boolean{singlecolumn}}{\abscontentformatted}{\abscontent}}{}
+
+\Firstpage
+Research practices vary significantly across scientific disciplines. Large teams dominate experimental biomedicine, while mathematics is more often conducted by individual authors or pairs of authors. Newman's analysis of scientific collaboration networks \cite{newman2001collab} found that fields also differ in how researchers' collaborators are connected: biomedical researchers, for example, were less likely than physicists or computer scientists to have collaborators who had worked with one another. Citation practices vary as well, with disciplines differing both in the length of their reference lists and in the extent to which they draw on research from outside their own field. 
+
+Identifying a paper's field automatically helps direct researchers to relevant work and shows how disciplines connect to one another. Are these discrepancies significant enough to identify a paper's field from the citation network alone, and if so, which discrepancies actually matter? We study this on the citation network, where nodes are papers and a directed edge $i \to j$ means paper $i$ cites paper $j$. We first ask how accurately a paper's field can be predicted from its own structural features, such as degree, clustering, centralities, and team size. We then investigate which aspects of citation-network structure explain this predictability, distinguishing local structural properties, such as clustering and $k$-core membership, from measures that reflect a paper's broader location in the network. Finally, we examine how much additional predictive information comes from neighboring papers' field labels rather than their own, drawing on the concept of homophily, the tendency of nodes to connect to nodes with similar characteristics \cite{mcpherson2001homophily}. This last question matters for interpreting the first, since citation networks are highly homophilous, so any method that passes information along edges, including graph neural networks, can succeed simply by surveying neighbors. We therefore separate methods that use neighbors' labels from those that do not, and compare every method on the same cross-validation folds.
+
+
+
+{\parfillskip=0pt\par}
+\Endparasplit
+\noindent
+
+
+
+
+
+
+
+
+
+
+
+
+
+\section*{Materials and Methods}
+ 
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\linewidth]{figures/network_layout.pdf}
+\caption{Layout of the largest weakly connected component among the 3,000 highest-degree papers, colored by field. Fields form distinct clusters; Physics is the largest and densest.}
+\label{fig:layout}
+\end{figure}
+ 
+\subsection*{Data}
+OpenAlex \cite{priem2022openalex} is an open index of over 250 million scholarly works. Each work has a list of referenced works, an author list with institutional affiliations, a citation count, and a primary topic in a four-level hierarchy: domain, field (26 in total), subfield, and topic. We use the field of the primary topic as the class label, and assume throughout that this label is the paper's true field.
+
+
+\subsection*{Sampling}
+As a uniformly random sample of papers almost never produces a workable network, we instead use a seed-and-expand design (\texttt{final/ingest.py}). For six fields (Computer Science, Physics \& Astronomy, Medicine, Mathematics, Social Sciences, and Biochemistry, Genetics \& Molecular Biology) we draw 1,000 random ``seed'' papers published 2015--2019 with at least five references, so that they have had time to accumulate citations. We then add the works cited by these papers, taking for each field the 10,000 works most often cited by that field's seeds (58,727 cited works after removing duplicates), and keep every citation whose citing and cited papers are both in this node set.
+ 
+The result (Table~\ref{tab:fields}) is a directed graph of $n = 64{,}727$ papers and $264{,}001$ citations, with most of the usual properties of real-world networks. First, 95.5\% of the papers lie in one giant weakly connected component, while there is no large strongly connected component because citations can only point backwards in time, making the graph almost acyclic. Second, it shows the small-world effect: the mean shortest-path distance in the giant component, ignoring direction and estimated by breadth-first search from 200 random papers, is $\ell = 7.3$, below $\ln n = 11.0$, and the largest distance found is 20. Of the cited works, 84.5\% belong to one of the six seed fields. We also build the co-authorship graph of the same papers (175,774 authors, 795,453 edges, excluding papers with more than 50 authors as in \cite{newman2001collab}).
+ 
+All classification is evaluated on the 6,000 seeds as they are a random and thus representative sample of their fields, whereas their cited/citing works are not.
+
+\newpage
+ 
+\begin{table}[tb]
+\centering
+\caption{Per-field summary of the citation graph. \emph{Papers}: seeds and cited works of that field. \emph{Auth.}: mean authors per seed paper. \emph{Within}: share of the field's outgoing citations that stay in the field. $\langle k\rangle$ and $\langle C\rangle$: mean degree and average clustering coefficient $C_\mathrm{WS} = \tfrac{1}{n} \sum _i C_i$ of the undirected subgraph induced by the field's papers.}
+\label{tab:fields}
+\begin{tabular}{lrrrrr}
+Field & Papers & Auth. & Within & $\langle k \rangle$ & $\langle C \rangle$ \\
+\midrule
+Computer Science & 9,173 & 3.0 & 86\% & 8.2 & 0.34 \\
+Physics & 9,558 & 5.8 & 91\% & 12.3 & 0.42 \\
+Medicine & 11,015 & 6.1 & 78\% & 4.8 & 0.40 \\
+Mathematics & 8,999 & 2.2 & 85\% & 7.4 & 0.43 \\
+Social Sciences & 8,261 & 2.2 & 74\% & 4.0 & 0.27 \\
+Biochem./Genetics & 8,605 & 6.2 & 79\% & 7.7 & 0.35 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{Node features}
+Let $A$ be the adjacency matrix of the citation graph, with $A_{i j} = 1$ if paper $j$ cites paper $i$, and let $W$, with $W_{i j} = \max (A_{i j}, A_{j i})$, be its undirected version, with degrees $k_i$ and $m = 263{,}172$ edges. Each paper gets 15 features (\texttt{final/features.py}), listed with their formulas in Table~\ref{tab:features}. They come in five groups, which are also the units of the ablation in Table~\ref{tab:ablation}: global counts (taken from the full OpenAlex network, not just the sample), sample degrees, local structure (clustering \cite{watts1998small} and $k$-core number \cite{seidman1983kcore}), position in the network (PageRank \cite{page1999pagerank}, hub and authority scores \cite{kleinberg1999hits}, and betweenness \cite{brandes2001betweenness,brandes2007pivots}), and team size. We use PageRank and hubs/authorities rather than eigenvector centrality, which is zero for almost every node of a nearly acyclic citation graph. Betweenness is estimated from 500 random sources. Heavy-tailed counts are log-transformed ($\log (1 + x)$). No feature uses the field label of any other paper.
+ 
+\begin{table}[htbp]
+\centering
+\caption{The 15 node features. $c_i$ and $r_i$ are the OpenAlex citation count and reference-list length of paper $i$; $T_i$ is the number of triangles through $i$ in $W$; $g_{st}$ is the number of shortest paths from $s$ to $t$ in $W$, and $n_{st}^i$ the number of those through $i$. PageRank uses $\alpha = 0.85$ and $D_{jj} = \max(1, k_j^\mathrm{out})$.}
+\label{tab:features}
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.36\linewidth}>{\raggedright\arraybackslash}p{0.56\linewidth}}
+Feature & Definition \\
+\midrule
+\multicolumn{2}{l}{\emph{Global}} \\
+Citations & $c_i$ \\
+Citations per year & $c_i \,/\,$years since publication \\
+References & $r_i$ \\
+\midrule
+\multicolumn{2}{l}{\emph{Sample degree}} \\
+In-degree & $k_i^\mathrm{in} = \sum_j A_{ij}$ \\
+Out-degree & $k_i^\mathrm{out} = \sum_j A_{ji}$ \\
+In-sample reference share & $k_i^\mathrm{out} / r_i$ \\
+Mean neighbor degree & $\frac{1}{k_i} \sum_j W_{ij} k_j$ \\
+\midrule
+\multicolumn{2}{l}{\emph{Local structure}} \\
+Clustering coefficient & $C_i = 2 T_i / [k_i (k_i - 1)]$ \\
+Core number & largest $k$ with $i$ in the $k$-core \\
+\midrule
+\multicolumn{2}{l}{\emph{Position}} \\
+PageRank & $x_i$, where $\mathbf{x} = \alpha A D^{-1} \mathbf{x} + \beta \mathbf{1}$ \\
+Authority score & $x_i$, $\mathbf{x}$ the leading eigenvector of $A A^T$ \\
+Hub score & $y_i$, $\mathbf{y}$ the leading eigenvector of $A^T A$ \\
+Betweenness & $\sum_{s,t} n_{st}^{i} / g_{st}$ \\
+\midrule
+\multicolumn{2}{l}{\emph{Team}} \\
+Authors & number of authors \\
+Institutions & number of distinct institutions \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+ 
+\subsection*{Degree distributions}
+Let $p_k$ be the fraction of nodes with degree $k$ and $P(k) = \sum _{\ell \geq k} p_\ell$ the cumulative distribution. For a power law $p_k = C k^{-\alpha}$ for $k \geq k_{\min}$, we estimate $\alpha$ with the approximate maximum-likelihood estimator \cite{clauset2009powerlaw},
+\begin{equation}\label{eq:mle}
+\hat{\alpha} = 1 + N \left[ \sum_{i \,:\, k_i \geq k_{\min}} \ln \frac{k_i}{k_{\min} - 1/2} \right]^{-1},
+\end{equation}
+where $N$ is the number of nodes with $k_i \geq k_{\min}$, with standard error $(\hat{\alpha} - 1) / \sqrt{N}$.
+ 
+\subsection*{Modularity}
+We measure homophily using modularity \cite{hoare2026notes,newman2018networks}, which quantifies the extent to which papers connect to others in the same group more often than expected given their degrees:
+\begin{equation}\label{eq:modularity}
+Q = \frac{1}{2m} \sum_{i,j} \left( W_{ij} - \frac{k_i k_j}{2m} \right) \delta_{g_i g_j},
+\end{equation}
+where $g_i$ is the group of node $i$. Positive modularity indicates assortative mixing, with larger values indicating stronger within-group connectivity.
+
+\subsection*{Community detection}
+Unlike homophily, which measures connectivity between known groups, community detection identifies groups using only the network structure. We seek the node labels $g_i$ that maximize Eq.~\ref{eq:modularity}. For two groups, with $s_i = \pm 1$ and the modularity matrix $B_{ij} = W_{ij} - k_i k_j / 2m$,
+\begin{equation}
+Q = \frac{1}{4m}\, \mathbf{s}^{T} B\, \mathbf{s}.
+\end{equation}
+We use two standard methods (\texttt{final/structure.py}): spectral partitioning, which assigns nodes according to the signs of the leading eigenvector of $B$, and the Louvain algorithm \cite{blondel2008louvain}, which iteratively moves and merges communities to increase modularity. Neither method uses field labels.
+ 
+\subsection*{Model training and validation}
+We split the 6,000 seeds into five groups (folds) with the same field proportions; each method is trained on four folds and tested on the fifth, in turn, and every method uses the same folds (stratified 5-fold cross-validation). We report the macro-F1 score, the unweighted mean over the $C = 6$ classes of the per-class F1 score:
+\begin{equation}
+\mathrm{F1}_{\mathrm{macro}} = \frac{1}{C} \sum_{c=1}^{C} \frac{2 P_c R_c}{P_c + R_c},
+\end{equation}
+where the precision $P_c$ is the fraction of papers predicted as field $c$ that truly are, and the recall $R_c$ the fraction of papers of field $c$ that are predicted as $c$. A score of 1 is perfect; a stratified random guess scores $1 / C \approx 0.17$ in expectation, and $0.15$ on our folds, the value we report as chance.
+ 
+\parhead{Feature-based models} (\texttt{final/classify.py}). From the above training and validation, each model learns to predict a paper's field based on the 15 features. $k$-nearest neighbors ($k = 15$) predicts the most common field among the 15 training papers whose features are most similar; in other words, it groups papers which are closest to one another in the feature space. Multinomial logistic regression uses weighted sums of the features to estimate the probability that a paper belongs to each field, producing linear decision boundaries between fields. In contrast, the support vector machine (SVM) draws boundaries that separate the fields with as wide a margin as possible, and using the RBF kernel in SVM allows these boundaries to be nonlinear. Gradient-boosted trees \cite{friedman2001gbm} combine many small decision trees, each a short sequence of yes/no questions about the features, with each new tree correcting the mistakes of the previous ones. All four come from scikit-learn \cite{pedregosa2011sklearn}. To measure how much a model relies on a feature, we shuffle that feature across papers and record the drop in held-out macro-F1 (permutation importance) \cite{breiman2001rf}.
+ 
+\parhead{Neighbor-label vote.} This classification method is analogous to $k$-nearest neighbors (kNN), but uses the actual network structure rather than feature-space distance to determine a paper's neighbors. The simplest way to use homophily is to let a paper's neighbors vote on its field. Let $N(v)$ be the set of neighbors of $v$ in $W$. For a held-out seed $v$, with the labels of all held-out seeds $T$ hidden,
+\begin{equation}
+\hat{y}_v = \arg\max_{c} \sum_{u \in N(v) \setminus T} \mathbf{1}[y_u = c],
+\end{equation}
+falling back to the majority class if no neighbor is labeled. This baseline uses \emph{only} homophily.
+ 
+\parhead{Graph neural networks} (\texttt{final/gnn.py}). A neural network consists of layers that transform inputs through learned weighted combinations and nonlinear functions. The weights are fitted to the training data using backpropagation. The multilayer perceptron (MLP), the simplest neural network, processes each paper's features independently, without using network connections. A graph neural network, in contrast, allows each paper to incorporate information from its neighbors. At each layer, a paper's representation is updated using both its own representation and the average of its neighbors'; after two layers, it incorporates information from papers up to two citation steps away. We use the two-layer GraphSAGE model \cite{hamilton2017graphsage}, whose update is
+\begin{equation}
+\mathbf{h}_v^{(\ell+1)} = \sigma\Bigl( \Theta_1^{(\ell)} \mathbf{h}_v^{(\ell)} + \Theta_2^{(\ell)} \frac{1}{k_v} \sum_{u \in N(v)} \mathbf{h}_u^{(\ell)} \Bigr),
+\end{equation}
+where $\mathbf{h}_v^{(0)}$ is the feature vector of paper $v$, $\Theta _1^{(\ell )}$ and $\Theta _2^{(\ell )}$ are learned weight matrices, and $\sigma$ is the nonlinear ReLU function. We implement the model in PyTorch Geometric \cite{paszke2019pytorch,fey2019pyg} and train four variants: an MLP using all features but no network connections; GraphSAGE using only log-degrees; GraphSAGE using all features; and GraphSAGE using all features plus the known field labels of non-held-out papers. In the last variant, the labels of papers being scored are hidden at each training step, so no paper receives its own label \cite{shi2021unimp}. Models are trained on the training seeds using the Adam optimizer, with early stopping based on accuracy on a held-out 10\% of the training seeds.
+
+\section*{Results}
+
+\subsection*{Assortativity} Citations are strongly assortative by field. After dropping papers outside the six fields, 91\% of the remaining edges join two papers of the same field, against the 19\% expected in the configuration model \cite{hoare2026notes}, in which edges are placed at random given the degrees. This is the baseline in the definition of modularity (Eq.~\ref{eq:modularity}). The field partition has modularity $Q = 0.72$, and the theoretical maximum is $Q_{\max} = 0.81$, so the normalized modularity is $0.89$. Fig.~\ref{fig:mixing}, the mixing matrix \cite{newman2003mixing}, breaks this down by field. Physics (91\%) is the most self-contained, followed by Computer Science (86\%) and Mathematics (85\%). In contrast, Social Sciences is the least self-contained (74\%), with 19\% of its citations going to fields outside our six. The two biomedical fields often cite each other (8--10\%), consistent with their clusters sitting close together in Fig.~\ref{fig:layout}.
+
+\newpage
+
+The mixing matrix seen in Fig.~\ref{fig:mixing} can also be interpreted as a stochastic block model \cite{hoare2026notes}, with each of the six fields as a block. The matrix is diagonally dominant, suggesting that the eigenvectors of the adjacency matrix reveal which field each paper belongs to.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/citation_mixing_fixed.pdf}
+\caption{Mixing matrix of the citation graph: share of each field's citations (rows) that go to each field (columns). The strong diagonal is homophily; \emph{Other} collects cited works outside the six sampled fields.}
+\label{fig:mixing}
+\end{figure}
+
+\subsection*{Degree distribution}
+Degree distributions are heavy-tailed in every field. Fig.~\ref{fig:ccdf} shows the cumulative in- and out-degree distributions $P(k)$ of each field's papers. The tails are approximately linear on log-log axes, which is what we would expect of a power-law distribution. When approximating $k_{\min}$ as 10, Eq.~\ref{eq:mle} gives $\hat{\alpha} = 2.81 \pm 0.02$ for the in-degree of all papers. This aligns with \cite{newman2018networks}, which found that $\alpha \approx 3$ for citation networks. Once again, we can break this down by field. $\hat{\alpha}$ ranges from $2.54 \pm 0.05$ (Computer Science) and $2.67 \pm 0.04$ (Physics) to $3.16 \pm 0.14$ (Social Sciences) and $3.43 \pm 0.11$ (Medicine). We note that the fields with the lightest tails are also the least self-contained, likely because more of their citations fall outside of our sample. Although interesting, distributions are not useful for classification since the curves in Fig.~\ref{fig:ccdf} overlap over their whole range, so the degree of a paper provides little information about its field.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/degree_ccdf.pdf}
+\caption{Cumulative degree distributions $P(k)$ (fraction of papers with degree at least $k$; Lecture 12, Def. 2.3) of the citation graph by field, on log-log axes. Left: in-degree (citations received from sampled papers). Right: out-degree (references to sampled papers). The approximately straight tails indicate power-law behavior.}
+\label{fig:ccdf}
+\end{figure}
+
+\subsection*{Model Performance}
+
+Fig.~\ref{fig:methods} shows all classification models on identical folds. Overall, the neighbor-based classification models significantly outperform the feature-based methods, with GraphSAGE using both features and neighbor labels as the best (F1 $\approx 0.78$), followed by neighbor-label vote (F1 $\approx 0.73$). These results suggest that homophily is the dominant factor for field classification, especially given that 27\% of seeds had no labeled neighbor and fell back to the majority class. The preliminary GNN result in our project proposal (F1 $\approx 0.83$, on 100 papers) is consistent with this level, and should be read as a homophily result rather than evidence that structure identifies fields.
+
+In comparison, when only using the 15 features we extracted previously, $k$NN achieved a macro-F1 of $0.39$, logistic regression reached $0.43$, and the SVM scored $0.44$. Gradient boosting was the best feature-based method with a macro-F1 of 0.50, which was well above random chance (0.15). An MLP with the same inputs scores 0.39. When the same network also averages each paper's features with its neighbors' (GraphSAGE), macro-F1 rises to 0.58. Given $Q / Q_{\max} = 0.89$, a neighbor's features are features of (usually) the same field, so this gain is itself a form of homophily, obtained without any label. GraphSAGE with only degrees as input reaches 0.30, so graph shape on its own is weak.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth,height=0.28\textheight,keepaspectratio]{figures/method_comparison.pdf}
+\caption{Macro-F1 of every method on the same 5 cross-validation folds of 6,000 seed papers (error bars: s.d. across folds). Navy bars use only network features; light-blue bars also see the field labels of a paper's neighbors.}
+\label{fig:methods}
+\end{figure}
+
+
+The confusion matrix (Fig.~\ref{fig:confusion}) shows that errors occur mainly between related disciplines: 22\% of Biochemistry/Genetics papers are predicted as Medicine, and 20\% of Computer Science papers as Mathematics. These pairs cite each other most in Fig.~\ref{fig:mixing}.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.8\linewidth,height=0.28\textheight,keepaspectratio]{figures/confusion_matrix.pdf}
+\caption{Row-normalized confusion matrix of gradient boosting on the 15 network features (out-of-fold predictions). The largest confusions are between related fields: Biochemistry/Genetics and Medicine, and Computer Science and Mathematics.}
+\label{fig:confusion}
+\end{figure}
+\newpage
+
+\subsection*{Feature Comparison}
+
+Fields differ in individual network features, though not significantly. Fig.~\ref{fig:metrics} compares per-paper features across fields, the clearest difference being team size. We found that median author count for Medicine and Biochemistry/Genetics was 6, 3 for Computer Science and Physics, and 2 for Mathematics and Social Science. These numbers align with observations in \cite{newman2001collab}. Social Sciences papers have the lowest clustering and fewest in-sample citations, explaining their outward-looking citation pattern. However, the ranges of different fields overlap for every feature, meaning no one feature can be used to separate them.
+
+
+Table~\ref{tab:ablation} removes or isolates one feature group at a time in the gradient-boosting model, and Fig.~\ref{fig:importance} shows permutation importances. Local structure contributes the least, since removing clustering and core number drops macro-F1 by 0.01. Meanwhile, removing the position group costs 0.09, which is the largest drop. The single most important feature is the hub score (importance 0.21).
+
+
+\begin{figure*}[t!]
+\centering
+\includegraphics[width=0.8\linewidth,height=0.28\textheight,keepaspectratio]{figures/node_metrics.pdf}
+\caption{Distribution of four per-paper features by field, over all papers in the sample (boxes: interquartile range; whiskers: 1.5 IQR; outliers hidden). \emph{References} and \emph{citations} count the sampled papers that a paper cites and is cited by. Degrees and author counts are on a $\log (1 + x)$ scale. Team size separates biomedical fields from mathematics and social science, but every feature overlaps heavily across fields.}
+\label{fig:metrics}
+\end{figure*}
+
+\begin{table}[tb]
+\centering
+\caption{Feature-group ablation for gradient boosting (macro-F1, 5-fold CV, s.d. $\leq 0.015$).}
+\label{tab:ablation}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.40\linewidth}rr}
+Feature group & Only this group & All but this group \\
+\midrule
+Global (OpenAlex counts) & 0.22 & 0.50 \\
+Sample degree & 0.30 & 0.48 \\
+Local (clustering, $k$-core) & 0.26 & 0.49 \\
+Position (PageRank, hubs/authorities, betweenness) & 0.33 & 0.41 \\
+Team (authors, institutions) & 0.31 & 0.44 \\
+\midrule
+All 15 features & \multicolumn{2}{c}{0.50} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+The hub score's power comes from the network's strong assortativity. The hub vector $\mathbf{y}$ is the leading eigenvector of $A^T A$, whose $(i,j)$ entry counts the papers cited by both $i$ and $j$. Because papers tend to cite papers in the same field, $A^T A$ has stronger within-field entries than between-field ones. Thus, its leading eigenvector assigns larger hub scores to papers in the most densely connected field. In our data, that field is Physics, which is the largest and densest field (Table~\ref{tab:fields}). The 75th-percentile hub score of Physics seeds is $4.5 \times 10^{-6}$, against $10^{-8}$--$10^{-7}$ for Computer Science, Mathematics and Biochemistry/Genetics and below $10^{-10}$ for Medicine and Social Sciences. The hub score therefore acts as a measure of distance from the physics cluster, making it a strong predictor of field. PageRank, whose baseline term $\beta \mathbf{1}$ counteracts this concentration, has almost no importance.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\linewidth]{figures/feature_importance.pdf}
+\caption{Permutation importance of each feature for gradient boosting: mean drop in held-out macro-F1 when the feature is shuffled (error bars: s.d. across the 5 folds). Colors give the feature group of Table~\ref{tab:ablation}.}
+\label{fig:importance}
+\end{figure}
+
+
+\subsection*{Community structure}
+The hub score's concentration in Physics suggests that position features may capture community membership rather than field identity directly. We test this by detecting communities just using modularity maximization. We then ask whether they align with fields and explain hub scores, which would make the position features redundant.
+
+The Louvain algorithm finds 259 communities among the papers with at least one edge. Of these communities, 71 have at least 100 papers. The partition has modularity $Q = 0.89$, which is higher than the $Q = 0.66$ of the field partition on the same graph (papers outside the six fields forming a seventh group), so fields are a good but not optimal partition. Although 82\% of papers belong to a community in which their own field is the most common, papers from each field are spread across multiple communities (Fig.~\ref{fig:communities}), resulting in an adjusted mutual information of 0.40.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\linewidth]{figures/community_fields.pdf}
+\caption{Field composition of the ten largest communities found by greedy modularity maximization (Louvain), which uses no field labels. Most communities are dominated by one field. Mixed communities combine the fields that cite each other most in Fig.~\ref{fig:mixing} (Biochemistry/Genetics with Medicine).}
+\label{fig:communities}
+\end{figure}
+
+Detected community membership is more strongly associated with hub scores than field identity is. Grouping seeds by community explains 89\% of the variance in log hub scores, but grouping them by field explains only 11\%. However, a single spectral split does not separate the fields. The leading eigenvector of the modularity matrix isolates a group containing 16\% of Physics papers but fewer than 1\% of papers from each other field, leaving nearly all remaining papers in the second group ($Q = 0.09$). Thus, the leading eigenvector captures the dense Physics cluster, whereas Louvain's multi-community partition reveals finer structure across the network.
+ 
+\newpage
+
+From this, we verify that community structure makes position features redundant. Table~\ref{tab:community} repeats the gradient-boosting experiment with the community index as a categorical feature. The community index alone (0.67) beats all 15 features together (0.50). Replacing the four position features by the community index raises macro-F1 from 0.50 to 0.68, and adding the position features back changes nothing. Assigning each held-out seed the most common field of its community, the community analogue of the neighbor vote, scores 0.66. Communities therefore capture most, but not all, of what a paper's immediate neighbors reveal (0.73).
+
+\begin{table}[htbp]
+\centering
+\caption{Detected communities as a feature (macro-F1, same 5 folds; s.d. $\leq 0.012$). The community index is computed from the graph alone; the classifier learns which fields the communities correspond to from the training seeds.}
+\label{tab:community}
+\begin{tabular}{lr}
+Inputs to gradient boosting & Macro-F1 \\
+\midrule
+All 15 features & 0.50 \\
+All except position features & 0.41 \\
+Community index only & 0.67 \\
+Community index instead of position features & 0.68 \\
+All 15 features + community index & 0.68 \\
+\midrule
+\emph{Community-label vote (no learned model)} & 0.66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Notably, the hub score's behavior is not specific to Physics, and can be generalized to whichever field is densest in the citation network. Removing the hub score lowers Physics F1 from 0.60 to 0.36 and macro-F1 from 0.50 to 0.42, accounting for the entire contribution of the position group in Table~\ref{tab:ablation}. At the same time, no other field loses more than 0.09. This behavior persists when the dominant cluster changes. After removing all Physics papers and recomputing the hub vector, it concentrates on Computer Science, the densest remaining field. Removing this recomputed hub score lowers Computer Science F1 by 0.18 (from 0.53 to 0.35), compared with at most 0.05 for other fields. Thus, the hub score uses the dominant cluster as its reference point, regardless of which field that cluster represents. A single singular vector consequently captures only the dominant cluster, while multiple leading right singular vectors of $A$ provide a more complete representation of the network. The top 6 vectors alone reach macro-F1 0.55, while the top 12 reach 0.60, exceeding the performance of all 15 original features; Computer Science F1 also rises from 0.39 to 0.62. Combined with the non-position features, the top 12 vectors reach 0.63 macro-F1, approaching the community index's 0.68.
+
+\begin{table}[tb]
+\centering
+\caption{The hub score as the first of several spectral coordinates (gradient boosting, 5-fold CV; s.d. $\leq 0.02$). \emph{Phys.} and \emph{CS}: F1 of Physics and of Computer Science. The last two rows drop all Physics papers, recompute the hub score, and classify the other five fields, so their macro-F1 is not comparable to the rows above.}
+\label{tab:spectral}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.50\linewidth}rrr}
+Inputs & Macro-F1 & Phys. & CS \\
+\midrule
+All 15 features & 0.50 & 0.60 & 0.39 \\
+All except hub score & 0.42 & 0.36 & 0.31 \\
+Hub score only & 0.31 & 0.52 & 0.20 \\
+Top 6 singular vectors & 0.55 & 0.71 & 0.60 \\
+Top 12 singular vectors & 0.60 & 0.74 & 0.62 \\
+Non-position features + top 12 & 0.63 & 0.72 & 0.60 \\
+\midrule
+No Physics: all 15 features & 0.54 & -- & 0.53 \\
+No Physics: all except hub score & 0.48 & -- & 0.35 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{Discussion}
+
+The classification results show that citation neighborhoods contain substantial information about a paper's field. Using the same training and testing splits, gradient boosting on the network features achieves a macro-F1 of 0.50. GraphSAGE, which also uses neighboring papers' features, reaches 0.58, while neighboring papers' labels alone reach 0.73. Combining labels and features further raises macro-F1 to 0.78. These results suggest that a paper's field is largely reflected in the papers it cites and the groups to which it connects.
+
+The feature and community analyses provide further insight into this relationship. Local network patterns contribute relatively little to classification, with their removal lowering macro-F1 by about 0.01, compared with about 0.09 for position measures. The hub score primarily identifies the dense Physics group and, after removing Physics papers and recomputing the hub vector, concentrates on Computer Science. Communities detected without field labels explain 89\% of the variation in log hub scores, and replacing the position measures with community membership raises macro-F1 from 0.50 to 0.68. These results suggest that position measures are useful largely because they capture community membership. This structure resembles a stochastic block model, in which papers have more connections within groups than between them. These groups often follow field boundaries, and much of the models' success therefore comes from identifying the group to which a paper belongs. Team size provides a separate source of useful information, reflecting differences in how fields organize research.
+
+Several assumptions and limitations qualify these findings. We treat OpenAlex's primary-topic field as the correct label for each paper, although OpenAlex assigns these labels using text, publication venue, and citation information. We also assume that the randomly sampled papers reflect the usual research and citation patterns of their respective fields. The study covers six of OpenAlex's 26 fields and uses a single random sample, expanded to include the papers cited by the sampled papers. All data are retrieved from OpenAlex, including the field labels. We did not tune the models' hyperparameters, some calculations such as betweenness centrality are approximations, and the power-law cutoff \(k_{\min}\) was chosen by inspection.
+
+Further analysis could examine whether these patterns hold at the subfield level, including distinctions such as algebra and number theory within mathematics. Expanding the study to more fields, examining additional features, and repeating the sampling would help establish how robust the results are to the choice of papers. Co-authorship features could also provide another perspective on how fields organize research. Finally, comparing different datasets of papers could help determine whether the findings extend beyond OpenAlex.
+
+
+\section*{Conclusion}
+
+Our results demonstrate that citation networks do a good job identifying scientific fields primarily because papers tend to cite each other, especially within the same fields. Across six fields, our best model had a macro-F1 score of around 0.78, which shows a good balance of precision and recall and is much higher than the random-guess baseline of 0.15. However, a large part of this came from the homophily of the network: simply predicting a paper's field from its neighbors' fields reached around 0.73, and the network's high modularity ($Q = 0.72$, 89\% of its maximum) directly supports this.
+
+Comparatively, a model using a paper's individual features reached a macro-F1 of 0.50, demonstrating useful but weaker information. In particular, a standout feature was team size, depicting the importance of differences in research practices across fields as compared to features such as local citation practices (such as how often a paper's neighbors connect to one another). Several useful network features also ended up describing a node's position in the network, such as the hub score, which identified papers connected to the dense physics group.
+
+Overall, these findings explain the value of citation networks as a frame for examining papers, but also show their limitations. When it comes to local network shapes, often models default to identifying groups of papers that cite one another, making papers hard to place without following citations. 
+
+Our conclusions apply to the six fields and the sampled network studied here. However, OpenAlex’s field labels also use citation information, which may make the classification task easier. Future work should test more fields and features, and repeat the study on other datasets of papers if possible.
+
+\dataavail{All code is in the project repository, \url{https://github.com/giyushino/math168-final}, and runs end to end with \texttt{uv}: \texttt{final/ingest.py} samples seeds and cited works from OpenAlex~\cite{priem2022openalex}; \texttt{final/visualize.py} produces the exploratory figures and Table~\ref{tab:fields}; \texttt{final/features.py} computes the 15 per-paper features; \texttt{final/classify.py} runs the feature models, the neighbor vote and the ablations; \texttt{final/gnn.py} trains the MLP and GraphSAGE variants; \texttt{final/structure.py} computes degree tails, modularity, community detection and the singular-vector experiment; and \texttt{final/results\_figure.py} draws Fig.~\ref{fig:methods}. Network measures use NetworkX~\cite{hagberg2008networkx}.}
+
+% Balance the last page: the text above is spread over both columns and the reference list
+% starts a new column after reference 11 (half of the 22 references).
+\bibsplit[11]
+\bibliography{refs}
+
+\end{document}
+
